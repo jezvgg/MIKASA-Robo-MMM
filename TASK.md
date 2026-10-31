@@ -421,13 +421,28 @@ python3 scripts/tree_loc.py --assets robots      # с бинарными асс�
 
 Сиды TakeItBack и Veggie воспроизводятся на модулях, записанных в датасет:
 `robots/fetch/extand_legacy.py`, `robots/fetch/utils_legacy.py`,
-`utils/mikasa/assisted_grasp_legacy.py` (побайтные копии `4119aa4`, коммит
-`7b04151`), а `planners/myrobocasa_takeit_planner.py` и
+`utils/mikasa/assisted_grasp_legacy.py` (коммит `7b04151`), а
+`planners/myrobocasa_takeit_planner.py` и
 `planners/myrobocasa_fridge_veggies_planner.py` восстановлены из `4119aa4`
 целиком, с заменой только двух строк импорта (`extand` → `extand_legacy`,
 `utils` → `utils_legacy`). Сцены `my_scenes/my_robocasa_takeitback.py` и
 `my_scenes/my_robocasa_fridge_veggies.py` — тоже побайтно из `4119aa4`
 (`16ec7d07`, `d204c9f3`).
+
+Только `extand` заморожен **наследником, а не копией** (`61a5936`): от
+`4119aa4` отличаются ровно семь кусков — `move_to_pose_with_RRTConnect` (маска
+подъёмного сустава), `_compose` и `_from_abs` (обнуление суб-`1e-6` базовых
+скоростей), `_hold_targets` (парковка головы), `turn_in_place` (выбор
+эквивалентного угла в пределах лимитов), `_plan_base_yaw` (проверка лимитов
+`root_z_rotation_joint`) и `follow_forward_path_w_refinement` (гейт
+`control_mode in COMPOSE_MODES`, без которого `pd_joint_pos` шёл другим путём) —
+489 строк вместо 3 039. Остальные расхождения — новые необязательные аргументы
+с дефолтами, сохраняющими старое поведение (`drive_straight(hold_pose=...,
+v_floor=..., v_end=...)`, атрибуты шума в `__init__`) и правка докстринга
+`hold_head`, поэтому они наследуются. Эквивалентность мерилась на одних и тех
+же 40 сидах: наследник 37/40, полная копия 36/40, расходится **один** сид
+(takeitback 100046 — тот самый, что падал и на `4119aa4`), то есть разница
+внутри шума параллельного пула.
 
 Три прогона 100 сидов TakeItBack пулом на 28 воркеров: наша ветка 98, 97, 97;
 исходное дерево `4119aa4` — 99, 97, 98. Серией (по одному процессу) все три
