@@ -6,7 +6,6 @@ import numpy as np
 import sapien
 import torch
 
-from my_scenes.my_robocasa_takeit import MyRoboCasaSceneTakeIt
 from my_scenes.my_robocasa_takeitback import MyRoboCasaSceneTakeItBack
 from planners.myrobocasa_takeit_planner import (
     _needs_return,
@@ -19,9 +18,7 @@ from planners.myrobocasa_takeit_planner import (
 
 def test_only_round_trip_task_continues_after_tray():
     back = object.__new__(MyRoboCasaSceneTakeItBack)
-    takeit = object.__new__(MyRoboCasaSceneTakeIt)
     assert _needs_return(back)
-    assert not _needs_return(takeit)
     assert not _needs_return(SimpleNamespace())
 
 
@@ -31,13 +28,6 @@ def test_wp16_accepts_intermediate_tray_latch_not_full_round_trip():
     assert _tray_stage_success(back, {"success": torch.tensor([False])})
     back.placed_on_tray[:] = False
     assert not _tray_stage_success(back, {"success": torch.tensor([False])})
-
-
-def test_takeit_still_requires_strict_task_success():
-    takeit = object.__new__(MyRoboCasaSceneTakeIt)
-    takeit.placed_on_tray = torch.tensor([True])
-    assert not _tray_stage_success(takeit, {"success": torch.tensor([False])})
-    assert _tray_stage_success(takeit, {"success": torch.tensor([True])})
 
 
 def test_return_goal_preserves_measured_grasp_and_initial_target():

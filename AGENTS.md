@@ -88,7 +88,7 @@ This repository is a **fork of ManiSkill 3** repurposed as a **VLA (Vision-Langu
   - `__init__.py` — imports all registered scene classes and shared helpers.
 - `planners/`: **Motion-planning solvers** that drive the benchmark scenes end-to-end using `FetchMotionPlanningSapienSolver` (mplib). Each planner orchestrates grasp planning, IK, path execution, and gripper control for its corresponding scene. Runnable as standalone scripts (`python planners/<file>.py`).
   - `myrobocasa_planner.py` — solver for `MyRoboCasa-v1`.
-  - `myrobocasa_takeitback_planner.py` — solver for `MyRoboCasa_TakeItBack-v1` (includes smooth base movement for multi-waypoint tasks).
+  - `myrobocasa_takeit_planner.py` — solver for `MyRoboCasa_TakeItBack-v1`; the 17-waypoint planner the TakeItBack dataset was recorded with (`pd_joint_pos`).
   - `water_plants_planner.py` — solver for `MikasaWaterPlants-v0`.
   - `depth_recall_v1_planner.py` — solver for `MikasaDepthRecall-v1`.
 - `robots/fetch/`: **Project-owned Fetch stack.** Contains the canonical 13D action contract, Fetch motion solver, mplib planning-world adapter, root-frame/yaw/step helpers, and Fetch URDF/SRDF data.

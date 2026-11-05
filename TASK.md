@@ -480,3 +480,27 @@ v_floor=..., v_end=...)`, атрибуты шума в `__init__`) и правк
 Вернуть 1:1 можно только восстановив точный порядок вызовов апстрима; это
 дорогая и хрупкая работа, поэтому решение владельца (2026-10-31) — остановиться
 на текущих числах и записать расхождение здесь.
+
+## Сняты tray-задача и младшая TakeIt-сцена (2026-11-05)
+
+Даёт данные для HF-папки `takeitback` ровно одна пара: сцена `MyRoboCasa_TakeItBack-v1`
+и планировщик `planners.myrobocasa_takeit_planner` с `pd_joint_pos` и `--assisted-grasp`.
+Так записано в `takeitback/collection_provenance.json` (`config.scene`,
+`config.planner`, `attempts[*].command`), оттуда же 1 184 успешных эпизода из 1 319.
+
+Удалено как дубли и неиспользуемый код:
+
+- `my_scenes/my_robocasa_takeitback_tray.py` (`MyRoboCasa_TakeItBackTray-v1`) и
+  `planners/myrobocasa_takeitback_tray_planner.py` — ранний вариант той же задачи:
+  критерий успеха грубее (`xy ≤ half + 0.05`, `z ≤ 0.10`, без проверки контакта),
+  планировщик — форк без стадии возврата, без записи `sim_backend` в траекторию и с
+  ослабленной проверкой нагрузки при захвате;
+- `my_scenes/my_robocasa_takeit.py` (`MyRoboCasa_TakeIt-v1`) — младшая сцена той же
+  задачи, в провенансе датасета не встречается ни разу;
+- `planners/myrobocasa_takeitback_planner.py` — второй планировщик той же сцены,
+  в записи не участвовал;
+- `scripts/collect_tray_{demos,dataset}.py` — обёртки сбора, нацеленные на снятую сцену.
+
+`MyRoboCasa_TakeItBack-v1` + `myrobocasa_takeit_planner` переехали в таблицу README и в
+`PLANNER_CASES` (`utils/validate_seeded_replay.py`); `utils/evaluate_{dummy_policy,openpi}.py`
+переведены на эту же пару.

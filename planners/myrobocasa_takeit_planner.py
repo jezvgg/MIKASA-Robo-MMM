@@ -21,7 +21,6 @@ import torch
 from mani_skill.agents.robots import Fetch
 from mani_skill.utils.wrappers import RecordEpisode
 
-from my_scenes.my_robocasa_takeit import MyRoboCasaSceneTakeIt
 from my_scenes.my_robocasa_takeitback import MyRoboCasaSceneTakeItBack
 from planners.oracle.oracle_takeitback import _tcp_to
 from robots.fetch.extand_legacy import (
@@ -73,7 +72,7 @@ def _repair_trajectory_metadata(
 
 
 def _counter_direction_toward_cup(
-    task: MyRoboCasaSceneTakeIt, agent: Fetch
+    task: MyRoboCasaSceneTakeItBack, agent: Fetch
 ) -> np.ndarray:
     """Choose countertop's long axis with its sign pointing toward the cup."""
     size = np.asarray(task.counter_size[:2], dtype=float)
@@ -153,7 +152,7 @@ def _ramp_arm(planner, agent: Fetch, target_arm, steps=READY_ARM_RAMP_STEPS) -> 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Waypoint 0-16 planner for MyRoboCasa_TakeIt-v1"
+        description="Waypoint 0-16 planner for MyRoboCasa_TakeItBack-v1"
     )
     parser.add_argument("--seed", type=int, default=3)
     parser.add_argument(
@@ -337,7 +336,7 @@ def _execution_metrics(wall_seconds: float, control_steps: int, control_timestep
 
 
 def _needs_return(task) -> bool:
-    # TakeIt inherits TakeItBack, but overrides its round-trip predicate.
+    # Only the round-trip task keeps going after the tray; the tray-only scene is gone.
     return type(task) is MyRoboCasaSceneTakeItBack
 
 
@@ -801,7 +800,7 @@ def _planning_episode(
     if vis is None:
         vis = env.unwrapped.render_mode == "human"
 
-    task: MyRoboCasaSceneTakeIt = env.unwrapped
+    task: MyRoboCasaSceneTakeItBack = env.unwrapped
     env.reset(seed=seed, options={"reconfigure": True})
     task._takeit_initial_cup_position = np.asarray(task.cup_pos[0]).copy()
     agent: Fetch = cast(Fetch, task.agent)
@@ -2287,7 +2286,7 @@ if __name__ == "__main__":
     run_dir.mkdir(parents=True, exist_ok=True)
 
     env = gym.make(
-        "MyRoboCasa_TakeIt-v1",
+        "MyRoboCasa_TakeItBack-v1",
         assisted_grasp=args.assisted_grasp,
         num_envs=1,
         render_mode=None if args.no_video else args.render_mode,

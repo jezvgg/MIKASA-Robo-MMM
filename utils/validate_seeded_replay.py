@@ -47,8 +47,8 @@ PLANNER_CASES = (
     PlannerCase("MyRoboCasa-v1", "myrobocasa_planner", "pd_joint_pos", True),
     PlannerCase(
         "MyRoboCasa_TakeItBack-v1",
-        "myrobocasa_takeitback_planner",
-        "pd_joint_delta_pos",
+        "myrobocasa_takeit_planner",
+        "pd_joint_pos",
         True,
     ),
     PlannerCase(

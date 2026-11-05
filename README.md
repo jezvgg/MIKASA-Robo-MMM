@@ -13,7 +13,7 @@ uv run python -c 'import mani_skill; import my_scenes'
 RoboCasa assets должны быть установлены в `MS_ASSET_DIR` ManiSkill. Проверка CLI:
 
 ```bash
-uv run python -m planners.myrobocasa_takeitback_planner --help
+uv run python -m planners.myrobocasa_takeit_planner --help
 ```
 
 `my_scenes` нужно импортировать до `gym.make(...)`: импорт регистрирует MIKASA environments и `ds_fetch`.
@@ -23,7 +23,7 @@ uv run python -m planners.myrobocasa_takeitback_planner --help
 | Environment | Planner module | Control mode |
 |---|---|---|
 | `MyRoboCasa-v1` | `myrobocasa_planner` | `pd_joint_pos` |
-| `MyRoboCasa_TakeItBack-v1` | `myrobocasa_takeitback_planner` | `pd_joint_delta_pos` |
+| `MyRoboCasa_TakeItBack-v1` | `myrobocasa_takeit_planner` | `pd_joint_pos` |
 | `MyRoboCasa_FridgeVeggies-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
 | `MikasaSeasonDish-v0` | `season_dish_planner` | `pd_joint_pos` |
 | `MikasaWaterPlants-v0` | `water_plants_planner` | `pd_joint_pos` |
@@ -31,7 +31,6 @@ uv run python -m planners.myrobocasa_takeitback_planner --help
 | `MikasaCabinetSearch5-v0` | `cabinet_search_planner` | `pd_joint_pos` |
 | `MikasaSameDrawer-v0` | `same_drawer_planner` | `pd_joint_pos` |
 | `MikasaDepthRecall-v1` | `depth_recall_v1_planner` | `pd_joint_pos` |
-| `MyRoboCasa_TakeIt-v1` | `myrobocasa_takeit_planner` | `pd_joint_pos` |
 | `MyRoboCasa_FridgePicture-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
 
 Запуск одного сида. У задач закреплённого набора профиля нет собственного CLI —
@@ -45,7 +44,7 @@ PYTHONPATH=. MS_ASSET_DIR=$PWD/.venv-sim/maniskill-assets \
 Legacy-сцены (`MyRoboCasa*`) сохранили собственные `__main__`:
 
 ```bash
-uv run python -m planners.myrobocasa_takeitback_planner \
+uv run python -m planners.myrobocasa_takeit_planner \
   --seed 3 --no-video --log-dir runs/planner_logs
 ```
 
@@ -75,14 +74,14 @@ uv run python -m utils.test_planner \
   --render-backend cpu
 ```
 
-Для другого задания замените `--scene` и `--planner` по таблице. Для `TakeItBack` нужен `--control-mode pd_joint_delta_pos`:
+Для другого задания замените `--scene` и `--planner` по таблице. Записанный набор TakeItBack собран с `--control-mode pd_joint_pos`:
 
 ```bash
 uv run python -m utils.test_planner \
   --scene MyRoboCasa_TakeItBack-v1 \
-  --planner myrobocasa_takeitback_planner \
+  --planner myrobocasa_takeit_planner \
   --num-episodes 100 --start-seed 0 --seed-step 1 \
-  --control-mode pd_joint_delta_pos \
+  --control-mode pd_joint_pos \
   --obs-mode state --sim-backend cpu --render-backend cpu
 ```
 
@@ -130,9 +129,9 @@ JAX_PLATFORMS=cpu python -m utils.policies.memory_runtime \
 ```bash
 uv run python -m utils.test_planner \
   --scene MyRoboCasa_TakeItBack-v1 \
-  --planner myrobocasa_takeitback_planner \
+  --planner myrobocasa_takeit_planner \
   --num-episodes 1 --start-seed 3 \
-  --control-mode pd_joint_delta_pos \
+  --control-mode pd_joint_pos \
   --obs-mode state --sim-backend cpu --render-backend cpu \
   --traj-dir runs/trajectories/takeitback_seed3 \
   --log-dir runs/traces/takeitback

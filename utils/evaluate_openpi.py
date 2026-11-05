@@ -10,7 +10,7 @@ import my_scenes  # noqa: F401
 import numpy as np
 from openpi_client.websocket_client_policy import WebsocketClientPolicy
 
-ENV_ID = "MyRoboCasa_TakeIt-v1"
+ENV_ID = "MyRoboCasa_TakeItBack-v1"
 CAMERAS = ("left_base_camera_link", "fetch_hand", "right_base_camera_link")
 ACTION_REPEAT = 2  # dataset actions are 10 Hz; simulator runs at 20 Hz
 
