@@ -1,4 +1,4 @@
-"""Shared grasp checks for TakeItBack planners."""
+"""TakeItBack grasp checks: the shared cup grasp ladder for the TakeIt and TakeItBack planners."""
 
 import numpy as np
 import sapien

@@ -35,7 +35,6 @@ from transforms3d.quaternions import mat2quat
 
 from planners.oracle import oracle_common as common
 from planners.oracle import oracle_season_dish as season
-from planners.oracle import wrist_pour
 from planners.oracle.paths import (
     dense_samples,
     execute_straight,
@@ -123,13 +122,13 @@ def pour_targets(planner, task, q, hand_object):
 
     object_axis = obj[:3, :3] @ np.asarray(task.cfg.pour_axis_body)
     if shaking(task):
-        for delta in wrist_pour.rest_angles(axis, object_axis,
+        for delta in season.rest_angles(axis, object_axis,
                                             task.cfg.shake_return_deg
-                                            - wrist_pour.SHAKE_LEAN_MARGIN_DEG):
-            if not wrist_pour.shake_geometry_ok(axis, object_axis, delta, task.cfg):
+                                            - season.SHAKE_LEAN_MARGIN_DEG):
+            if not season.shake_geometry_ok(axis, object_axis, delta, task.cfg):
                 note('shake_lean', delta)
                 continue
-            swing = wrist_pour.swing_angle(delta, wrist_pour.SHAKE_AMPLITUDE_DEG)
+            swing = season.swing_angle(delta, season.SHAKE_AMPLITUDE_DEG)
             ends = [pivot + rotation(axis, d) @ (obj[:3, 3] - pivot) for d in (delta, swing)]
             if any(np.linalg.norm(end[:2] - bowl[:2]) > task.cfg.pour_xy_radius for end in ends):
                 note('miss_xy', delta)
@@ -150,7 +149,7 @@ def pour_targets(planner, task, q, hand_object):
                 continue
             yield goal, reserve
         return
-    for delta in wrist_pour.tilt_angles(axis, object_axis, 165.):
+    for delta in season.tilt_angles(axis, object_axis, 165.):
         end = pivot + rotation(axis, delta) @ (obj[:3, 3] - pivot)
         if np.linalg.norm(end[:2] - bowl[:2]) > task.cfg.pour_xy_radius:
             note('miss_xy', delta)
@@ -188,7 +187,7 @@ def preview_pour(planner, task, q, hand_object):
     """Cheap preview of the pour from `q`: the endpoint geometry and joint budget first
     (`pour_targets`), then one wrist-only line to that goal and, for the shaking task, a
     clearance check on each swing. No shake geometry is planned here -- that is
-    `wrist_pour.pour_and_shake`'s job at execution time -- so the hover search is not
+    `season.pour_and_shake`'s job at execution time -- so the hover search is not
     gated on a full shake plan it may never need."""
     p = planner.planner
     for goal, reserve in pour_targets(planner, task, q, hand_object):
@@ -268,8 +267,8 @@ def rest_shifts(fk, task, desired, obj_inverse):
     axis, pivot = wrist[:3, 0], wrist[:3, 3]
     up = desired[:3, :3] @ np.asarray(task.cfg.pour_axis_body, dtype=float)
     shifts = []
-    for delta in wrist_pour.rest_angles(axis, up, task.cfg.shake_return_deg - wrist_pour.SHAKE_LEAN_MARGIN_DEG)[:2]:
-        moved = pivot + wrist_pour.rotation(axis, delta) @ (desired[:3, 3] - pivot) - desired[:3, 3]
+    for delta in season.rest_angles(axis, up, task.cfg.shake_return_deg - season.SHAKE_LEAN_MARGIN_DEG)[:2]:
+        moved = pivot + season.rotation(axis, delta) @ (desired[:3, 3] - pivot) - desired[:3, 3]
         shifts.append(tuple(np.round(-moved[:2], 4)))
     return shifts
 
@@ -1966,4 +1965,4 @@ def _solve(
         if not bool(task.agent.is_grasping(target).any()):
             say(env, "physical miss: target lost on approach to bowl")
             return res
-        return wrist_pour.pour_and_shake(env, planner, task, target, shakes)
+        return season.pour_and_shake(env, planner, task, target, shakes)

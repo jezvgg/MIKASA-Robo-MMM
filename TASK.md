@@ -49,8 +49,10 @@
 
 Удалены как невызываемые: `door_swing.py`, `path_clearance.py`, `rest_paths.py`,
 `roll_paths.py`, `search_budget.py`, `settling.py`, `smooth_base.py`,
-`straight_paths.py`, `upright_payload.py`, `wrist_pour.py`, `cabinet_place.py`,
-`upright_cone.py`, `planners/takeitback_common.py`.
+`straight_paths.py`, `upright_payload.py`, `cabinet_place.py`,
+`upright_cone.py`. Всё, что нужно одному планировщику, лежит в его oracle-модуле:
+налив сезонного блюда — в `planners/oracle/oracle_season_dish.py`, лестница захвата
+чашки TakeIt/TakeItBack — в `planners/oracle/oracle_takeitback.py`.
 
 ### Удалённые тесты и документация
 
@@ -107,7 +109,8 @@
 - `utils/mikasa/shake_counter.py` — `step_shakes`, `lean_from_down_deg`,
   `step_upright_hold`: встряхивание считается, когда шейкер вернулся к наклону
   `<= shake_return_deg`;
-- `planners/oracle/wrist_pour.py` — `plan_shakes` (четыре ноги `in/out/back/home`,
+- `planners/oracle/oracle_season_dish.py` — налив и встряхивание: `pour_targets`,
+  `preview_pour`, `plan_shakes` (четыре ноги `in/out/back/home`,
   все планируются до первого движения) и `pour_and_shake`; из одного и того же
   модуля наш `preview_pour` берёт окно, которое обязан оставить hover;
 - `utils/collection/season_dish_profile.json` 28 (`horizon 2000`, `cue_steps 50`,
@@ -116,7 +119,7 @@
   (`z_offset`, `name` — вторая группа картинок на двери),
   `utils/collection/test_season_shakes.py`;
 - `planners/season_dish_planner.py` — `preview_pour` через
-  `wrist_pour.plan_shakes`, число встряхиваний из `info["num_shakes"]`, финал -
+  `oracle_season_dish.plan_shakes`, число встряхиваний из `info["num_shakes"]`, финал -
   `pour_and_shake`; `pour_with_wrist` и `tilt_angles` удалены вместе с тестами
   one-tip-наклона: остался один путь налива.
 
@@ -170,7 +173,7 @@
 `OPENPI.md`, `utils/openpi_*`, `utils/serve_openpi.py`, `utils/evaluate_*`,
 `utils/trajectory_metadata.py`, `utils/combine_lerobot_stream.py`,
 `utils/merge_replays.py`, `robots/fetch/forward_rrt.py`,
-`planners/myrobocasa_takeit_planner.py`, `planners/takeitback_common.py`,
+`planners/myrobocasa_takeit_planner.py`, `planners/oracle/oracle_takeitback.py`,
 `scripts/collect_tray_{dataset,demos}.py`, `tests/*` (14 файлов) и версии
 `planners/myrobocasa_{fridge_veggies,takeitback}_planner.py`, к которым эти
 тесты написаны.
@@ -380,7 +383,7 @@ fallback'ом hover'а `more=True` (`EXTRA_SPINS` и `rest_shifts`), он вос
 и `SHAKE_LEAN_MARGIN_DEG 3` — не дальше 3.5°. Замер на 6280002: наш захват
 даёт 6.1°, `origin/train/vla` — 3.1°; при 6.1° `rest_angles` возвращает пустой
 список и задача невыполнима ни при каком пути (проверено численно,
-`planners/oracle/wrist_pour.py:rest_angles`). Это же объясняет, почему такие
+`planners/oracle/oracle_season_dish.py:rest_angles`). Это же объясняет, почему такие
 сиды «плавают» между прогонами: сдвиг на микрон в записи меняет остаточный
 наклон бутылки в захвате на градусы.
 
