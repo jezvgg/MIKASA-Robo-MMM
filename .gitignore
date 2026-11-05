@@ -10,3 +10,5 @@ videos/
 *.mp4
 *.h5
 my_scenes/*.png
+.venv-sim/
+graphify-out/
