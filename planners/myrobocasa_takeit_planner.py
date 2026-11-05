@@ -23,7 +23,7 @@ from mani_skill.utils.wrappers import RecordEpisode
 
 from my_scenes.my_robocasa_takeit import MyRoboCasaSceneTakeIt
 from my_scenes.my_robocasa_takeitback import MyRoboCasaSceneTakeItBack
-from planners.takeitback_common import _tcp_to
+from planners.oracle.oracle_takeitback import _tcp_to
 from robots.fetch.extand_legacy import (
     OPEN,
     PLANNING_TIME,

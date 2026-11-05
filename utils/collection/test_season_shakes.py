@@ -9,7 +9,7 @@ import pytest
 import sapien
 import torch
 
-from planners.oracle.wrist_pour import (SHAKE_AMPLITUDE_DEG, SHAKE_LEAN_MARGIN_DEG, SHAKE_LEAN_MARGIN_EXECUTED_DEG,
+from planners.oracle.oracle_season_dish import (SHAKE_AMPLITUDE_DEG, SHAKE_LEAN_MARGIN_DEG, SHAKE_LEAN_MARGIN_EXECUTED_DEG,
                                         lean_after, pour_and_shake, rest_angles, shake_geometry_ok, swing_angle)
 from utils.mikasa.shake_counter import step_shakes
 

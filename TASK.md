@@ -49,8 +49,10 @@
 
 Удалены как невызываемые: `door_swing.py`, `path_clearance.py`, `rest_paths.py`,
 `roll_paths.py`, `search_budget.py`, `settling.py`, `smooth_base.py`,
-`straight_paths.py`, `upright_payload.py`, `wrist_pour.py`, `cabinet_place.py`,
-`upright_cone.py`, `planners/takeitback_common.py`.
+`straight_paths.py`, `upright_payload.py`, `cabinet_place.py`,
+`upright_cone.py`. Всё, что нужно одному планировщику, лежит в его oracle-модуле:
+налив сезонного блюда — в `planners/oracle/oracle_season_dish.py`, лестница захвата
+чашки TakeIt/TakeItBack — в `planners/oracle/oracle_takeitback.py`.
 
 ### Удалённые тесты и документация
 
@@ -107,7 +109,8 @@
 - `utils/mikasa/shake_counter.py` — `step_shakes`, `lean_from_down_deg`,
   `step_upright_hold`: встряхивание считается, когда шейкер вернулся к наклону
   `<= shake_return_deg`;
-- `planners/oracle/wrist_pour.py` — `plan_shakes` (четыре ноги `in/out/back/home`,
+- `planners/oracle/oracle_season_dish.py` — налив и встряхивание: `pour_targets`,
+  `preview_pour`, `plan_shakes` (четыре ноги `in/out/back/home`,
   все планируются до первого движения) и `pour_and_shake`; из одного и того же
   модуля наш `preview_pour` берёт окно, которое обязан оставить hover;
 - `utils/collection/season_dish_profile.json` 28 (`horizon 2000`, `cue_steps 50`,
@@ -116,7 +119,7 @@
   (`z_offset`, `name` — вторая группа картинок на двери),
   `utils/collection/test_season_shakes.py`;
 - `planners/season_dish_planner.py` — `preview_pour` через
-  `wrist_pour.plan_shakes`, число встряхиваний из `info["num_shakes"]`, финал -
+  `oracle_season_dish.plan_shakes`, число встряхиваний из `info["num_shakes"]`, финал -
   `pour_and_shake`; `pour_with_wrist` и `tilt_angles` удалены вместе с тестами
   one-tip-наклона: остался один путь налива.
 
@@ -170,7 +173,7 @@
 `OPENPI.md`, `utils/openpi_*`, `utils/serve_openpi.py`, `utils/evaluate_*`,
 `utils/trajectory_metadata.py`, `utils/combine_lerobot_stream.py`,
 `utils/merge_replays.py`, `robots/fetch/forward_rrt.py`,
-`planners/myrobocasa_takeit_planner.py`, `planners/takeitback_common.py`,
+`planners/myrobocasa_takeit_planner.py`, `planners/oracle/oracle_takeitback.py`,
 `scripts/collect_tray_{dataset,demos}.py`, `tests/*` (14 файлов) и версии
 `planners/myrobocasa_{fridge_veggies,takeitback}_planner.py`, к которым эти
 тесты написаны.
@@ -380,7 +383,7 @@ fallback'ом hover'а `more=True` (`EXTRA_SPINS` и `rest_shifts`), он вос
 и `SHAKE_LEAN_MARGIN_DEG 3` — не дальше 3.5°. Замер на 6280002: наш захват
 даёт 6.1°, `origin/train/vla` — 3.1°; при 6.1° `rest_angles` возвращает пустой
 список и задача невыполнима ни при каком пути (проверено численно,
-`planners/oracle/wrist_pour.py:rest_angles`). Это же объясняет, почему такие
+`planners/oracle/oracle_season_dish.py:rest_angles`). Это же объясняет, почему такие
 сиды «плавают» между прогонами: сдвиг на микрон в записи меняет остаточный
 наклон бутылки в захвате на градусы.
 
@@ -429,17 +432,20 @@ python3 scripts/tree_loc.py --assets robots      # с бинарными асс�
 `my_scenes/my_robocasa_fridge_veggies.py` — тоже побайтно из `4119aa4`
 (`16ec7d07`, `d204c9f3`).
 
-Только `extand` заморожен **наследником, а не копией** (`0b705a9`): от
-`4119aa4` отличаются ровно пять кусков — `move_to_pose_with_RRTConnect` (маска
+Только `extand` заморожен **наследником, а не копией** (`61a5936`): от
+`4119aa4` отличаются ровно семь кусков — `move_to_pose_with_RRTConnect` (маска
 подъёмного сустава), `_compose` и `_from_abs` (обнуление суб-`1e-6` базовых
-скоростей), `_hold_targets` (парковка головы) и `_plan_base_yaw` (проверка
-лимитов `root_z_rotation_joint`), 231 строка вместо 3 039. Остальные
-расхождения — новые необязательные аргументы с дефолтами, сохраняющими
-старое поведение (`drive_straight(hold_pose=..., v_floor=..., v_end=...)`,
-`follow_forward_path_w_refinement(body_hold=...)`, атрибуты шума в `__init__`),
-поэтому они наследуются. Эквивалентность проверена не на глаз: трасса действий
-обоих вариантов совпадает побайтно — TakeItBack 100000 (888 шагов,
-`ceecbf801d9719fb`) и Veggie 0 (1 851 шаг, `2fbfb9675258d8f3`).
+скоростей), `_hold_targets` (парковка головы), `turn_in_place` (выбор
+эквивалентного угла в пределах лимитов), `_plan_base_yaw` (проверка лимитов
+`root_z_rotation_joint`) и `follow_forward_path_w_refinement` (гейт
+`control_mode in COMPOSE_MODES`, без которого `pd_joint_pos` шёл другим путём) —
+489 строк вместо 3 039. Остальные расхождения — новые необязательные аргументы
+с дефолтами, сохраняющими старое поведение (`drive_straight(hold_pose=...,
+v_floor=..., v_end=...)`, атрибуты шума в `__init__`) и правка докстринга
+`hold_head`, поэтому они наследуются. Эквивалентность мерилась на одних и тех
+же 40 сидах: наследник 37/40, полная копия 36/40, расходится **один** сид
+(takeitback 100046 — тот самый, что падал и на `4119aa4`), то есть разница
+внутри шума параллельного пула.
 
 Три прогона 100 сидов TakeItBack пулом на 28 воркеров: наша ветка 98, 97, 97;
 исходное дерево `4119aa4` — 99, 97, 98. Серией (по одному процессу) все три
@@ -452,3 +458,25 @@ python3 scripts/tree_loc.py --assets robots      # с бинарными асс�
 100/100, CabinetSearch5 99/100, SeasonDish 95/100 — против 100/100/100/99 на
 `origin/train/vla` (`c6a429d`). Их остаток описан выше (геометрия оси запястья
 6.1° против 3.5°, уборка кисти после отпускания, створка на 0.022 рад).
+
+### Известное остаточное расхождение по сидам (зафиксировано 2026-10-31)
+
+Восемь сидов из шестисот на этой ветке не воспроизводятся, и это **принято как
+известное расхождение**, а не как открытый баг: по каждому измерена причина.
+
+| задача | сиды | класс |
+|---|---|---|
+| SeasonDish | 6280002, 6280092, 6280095 (`no_plan`), 2 `failed` | ось запястья 6.1° против предела 3.5° |
+| SameDrawer | 8250025 (`no_plan`), 8250096 (`missed`) | иная ветвь руки / уборка открытой кисти |
+| CabinetSearch5 | 7847060 (`missed`) | створка встаёт на 0.022 рад при `theta_closed = 0.01` |
+
+Механизм одинаковый, и он измерен, а не выведен: на сиде 6280002 поза бутылки и
+поза захвата **побайтно совпадают** с `origin/train/vla`, обе ветки принимают
+кандидата №1, а расходится только ветвь руки, на которой планировщик приезжает
+к захвату — у нас ось запястья наклонена на 6.1°, у апстрима на 3.1°. Из двух
+равноценных решений IK выбирается другое, потому что отличается поток случайных
+чисел: при консолидации из `grasp_chain` убраны ветви `grasp_continuation` и
+`chain_contact_path`, а также часть журналирования, которое двигало счётчики.
+Вернуть 1:1 можно только восстановив точный порядок вызовов апстрима; это
+дорогая и хрупкая работа, поэтому решение владельца (2026-10-31) — остановиться
+на текущих числах и записать расхождение здесь.
