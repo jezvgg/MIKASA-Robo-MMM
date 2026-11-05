@@ -24,7 +24,6 @@ uv run python -m planners.myrobocasa_takeitback_planner --help
 |---|---|---|
 | `MyRoboCasa-v1` | `myrobocasa_planner` | `pd_joint_pos` |
 | `MyRoboCasa_TakeItBack-v1` | `myrobocasa_takeitback_planner` | `pd_joint_delta_pos` |
-| `MyRoboCasa_TakeItBackTray-v1` | `myrobocasa_takeitback_tray_planner` | `pd_joint_delta_pos` |
 | `MyRoboCasa_FridgeVeggies-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
 | `MikasaSeasonDish-v0` | `season_dish_planner` | `pd_joint_pos` |
 | `MikasaWaterPlants-v0` | `water_plants_planner` | `pd_joint_pos` |
@@ -46,7 +45,7 @@ PYTHONPATH=. MS_ASSET_DIR=$PWD/.venv-sim/maniskill-assets \
 Legacy-сцены (`MyRoboCasa*`) сохранили собственные `__main__`:
 
 ```bash
-uv run python -m planners.myrobocasa_takeitback_tray_planner \
+uv run python -m planners.myrobocasa_takeitback_planner \
   --seed 3 --no-video --log-dir runs/planner_logs
 ```
 
@@ -76,12 +75,12 @@ uv run python -m utils.test_planner \
   --render-backend cpu
 ```
 
-Для другого задания замените `--scene` и `--planner` по таблице. Для двух `TakeItBack` используйте `--control-mode pd_joint_delta_pos`:
+Для другого задания замените `--scene` и `--planner` по таблице. Для `TakeItBack` нужен `--control-mode pd_joint_delta_pos`:
 
 ```bash
 uv run python -m utils.test_planner \
-  --scene MyRoboCasa_TakeItBackTray-v1 \
-  --planner myrobocasa_takeitback_tray_planner \
+  --scene MyRoboCasa_TakeItBack-v1 \
+  --planner myrobocasa_takeitback_planner \
   --num-episodes 100 --start-seed 0 --seed-step 1 \
   --control-mode pd_joint_delta_pos \
   --obs-mode state --sim-backend cpu --render-backend cpu
@@ -130,23 +129,23 @@ JAX_PLATFORMS=cpu python -m utils.policies.memory_runtime \
 
 ```bash
 uv run python -m utils.test_planner \
-  --scene MyRoboCasa_TakeItBackTray-v1 \
-  --planner myrobocasa_takeitback_tray_planner \
+  --scene MyRoboCasa_TakeItBack-v1 \
+  --planner myrobocasa_takeitback_planner \
   --num-episodes 1 --start-seed 3 \
   --control-mode pd_joint_delta_pos \
   --obs-mode state --sim-backend cpu --render-backend cpu \
-  --traj-dir runs/trajectories/takeitback_tray_seed3 \
-  --log-dir runs/traces/takeitback_tray
+  --traj-dir runs/trajectories/takeitback_seed3 \
+  --log-dir runs/traces/takeitback
 ```
 
 Результат:
 
 ```text
-runs/trajectories/takeitback_tray_seed3/
+runs/trajectories/takeitback_seed3/
 ├── trajectory.h5       # traj_0, actions, env_states, obs, rewards/flags
 └── trajectory.json     # env config, seed, control mode, episode metadata
 
-runs/traces/takeitback_tray/seed_3/
+runs/traces/takeitback/seed_3/
 ├── events.jsonl
 └── *_trajectory.csv
 ```
@@ -161,8 +160,8 @@ runs/traces/takeitback_tray/seed_3/
 
 ```bash
 uv run python -m utils.replay_rgb \
-  runs/trajectories/takeitback_tray_seed3 \
-  --output-dir runs/trajectories/takeitback_tray_seed3_rgb \
+  runs/trajectories/takeitback_seed3 \
+  --output-dir runs/trajectories/takeitback_seed3_rgb \
   --episode 0 \
   --robot fetch \
   --stride 10
@@ -177,7 +176,7 @@ uv run python -m utils.replay_rgb \
 ```bash
 uv run python -c \
   'import my_scenes; from mani_skill.trajectory.replay_trajectory import main, parse_args; main(parse_args())' \
-  --traj-path runs/trajectories/takeitback_tray_seed3/trajectory.h5 \
+  --traj-path runs/trajectories/takeitback_seed3/trajectory.h5 \
   --use-env-states \
   --obs-mode rgb \
   --save-traj \

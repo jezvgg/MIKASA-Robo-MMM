@@ -52,12 +52,6 @@ PLANNER_CASES = (
         True,
     ),
     PlannerCase(
-        "MyRoboCasa_TakeItBackTray-v1",
-        "myrobocasa_takeitback_tray_planner",
-        "pd_joint_delta_pos",
-        True,
-    ),
-    PlannerCase(
         "MyRoboCasa_FridgeVeggies-v1",
         "myrobocasa_fridge_veggies_planner",
         "pd_joint_pos",
