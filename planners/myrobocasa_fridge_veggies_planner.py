@@ -197,8 +197,9 @@ def _pose_render_cameras(env):
         overhead_target + np.array([0.4, -2.8, 3.0]), overhead_target
     )
 
-    picture = np.asarray(scene.picture_center, dtype=float)
-    front = np.asarray(scene.robot_spawn_pos, dtype=float)[:2] - picture[:2]
+    # the cue card and the start in front of it come from the scene's own group
+    picture = scene.fridge_pictures.home[0, :3].cpu().numpy()
+    front = scene.fridge_pictures.starts[0, :2] - picture[:2]
     front /= np.linalg.norm(front)
     front = np.array([front[0], front[1], 0.0])
     width = np.cross(np.array([0.0, 0.0, 1.0]), front)

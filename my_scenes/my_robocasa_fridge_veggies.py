@@ -2,11 +2,10 @@ import os
 
 import numpy as np
 import sapien
-import sapien.physx as physx
 import torch
-from transforms3d.quaternions import mat2quat, quat2mat
 
-from mani_skill.utils import common
+from mani_skill.sensors.camera import CameraConfig
+from mani_skill.utils import common, sapien_utils
 from mani_skill.utils.registration import register_env
 from mani_skill.utils.scene_builder.robocasa.objects.kitchen_objects import (
     OBJ_CATEGORIES,
@@ -15,19 +14,24 @@ from mani_skill.utils.scene_builder.robocasa.objects.kitchen_objects import (
 from mani_skill.utils.structs import Actor, Pose
 
 from utils.scene_utils import degree_to_quanterion, get_actor_size
+from utils.fridge_picture import FridgePictures
 from utils.mikasa.assisted_grasp import AssistedGraspTask
 
-from .my_robocasa_fridge_picture import MyRoboCasaFridgePicture
+from .base_robocasa import BaseRoboCasaSimple
 
 
 @register_env("MyRoboCasa_FridgeVeggies-v1", asset_download_ids=["RoboCasa"])
-class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
+class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
     """Robot spawns in front of the fridge; the fridge door shows a photo of
     one of the NUM_VEGGIES different vegetables sitting on the counter (the
     target, re-picked every episode). A pot also lies on the counter."""
 
     # Match the planner's start in every ordinary reset, including validation.
     ROBOT_FRONT_DISTANCE = 1.15
+    #: side of the cue card on the door, metres, and how long it stays up
+    #: (control steps at 20 Hz, so 100 = 5 s of the episode)
+    PICTURE_WIDTH = 0.3
+    PICTURE_STEPS = 100
 
     def _initialize_ready_pose(self, env_idx):
         robot = self.agent.robot
@@ -86,7 +90,7 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
     plate_half: np.ndarray  # [3]
     plate_pos: np.ndarray  # [N, 3]
     plate_quat: np.ndarray  # [4] wxyz; identity or 90-deg (handle along x)
-    _picture_actors: list[Actor]  # one fridge picture per vegetable
+    fridge_pictures: FridgePictures  # one cue card per vegetable, on the door
     _picture_target: int
 
     # ------------------------------------------------------------------ #
@@ -122,9 +126,7 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
         return self.counter_pos[2] + self.counter_size[2] / 2
 
     def _load_scene(self, options: dict):
-        super()._load_scene(
-            options
-        )  # fridge, robot spawn, picture_center; PICTURE_PATH None -> no picture
+        super()._load_scene(options)  # RoboCasa kitchen, counter pos/size
         rng = self._main_rng
         pool = self._vegetable_pool()
         chosen = [
@@ -240,55 +242,27 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
         else:
             self.plate_quat = np.array([1.0, 0.0, 0.0, 0.0])
 
-        # one picture per vegetable, all on the fridge door; hidden until chosen
-        self._picture_actors = [
-            self._build_picture(t, f"fridge_picture_{i}")
-            for i, t in enumerate(textures)
-        ]
-        for p in self._picture_actors:
-            p.hide_visual()
-        self.picture = None
+        # one cue card per vegetable, all on the fridge door; the chosen one is
+        # shown for the first PICTURE_STEPS steps, the rest stay parked at z=1000
+        self.fridge_pictures = FridgePictures(
+            self,
+            textures,
+            width=self.PICTURE_WIDTH,
+            front_distance=self.ROBOT_FRONT_DISTANCE,
+        )
         self._picture_target = 0
 
-    def _build_picture(self, texture_path: str, name: str) -> Actor:
-        """Fridge-door picture showing a photo texture (same as the parent's
-        picture, but parameterized by texture file)."""
-        fridge_key = next(k for k in self.fixture_placements if k.endswith("_Fridge"))
-        quat = np.asarray(self.fixture_placements[fridge_key]["quat"])
-        front = quat2mat(quat) @ np.array([0.0, -1.0, 0.0])  # door direction
-
-        aabbs = np.array([b.get_global_aabb_fast() for b in self.fridge._bodies])
-        lower, upper = aabbs[:, 0].min(axis=0), aabbs[:, 1].max(axis=0)
-        center = (lower + upper) / 2
-        half_depth = ((upper - lower) * np.abs(front)).sum() / 2
-        door_center = center + front * half_depth
-
-        w = self.PICTURE_WIDTH
-        h = w  # vegetable textures are square
-        face_w = (
-            (upper - lower) * np.abs(quat2mat(quat) @ np.array([1.0, 0.0, 0.0]))
-        ).sum()
-        face_h = upper[2] - lower[2]
-        scale = min(1.0, 0.9 * face_w / w, 0.85 * face_h / h)
-        w, h = w * scale, h * scale
-
-        mat = sapien.render.RenderMaterial()
-        mat.base_color_texture = sapien.render.RenderTexture2D(
-            filename=texture_path, mipmap_levels=1
+    @property
+    def _default_human_render_camera_configs(self):
+        # DIAGNOSTIC VIEW: look at the counter (pot + vegetables + robot)
+        # instead of the fridge picture - the fridge view hid the whole
+        # manipulation area in the recordings
+        camera_pos = self.counter_pos + np.array([0.0, -1.2, 2.4])
+        target = self.counter_pos + np.array([0.0, 0.0, 0.5])
+        pose = sapien_utils.look_at(camera_pos, target)
+        return CameraConfig(
+            "render_camera", pose, 2048, 2048, 60 * np.pi / 180, 0.01, 100
         )
-        width_dir = np.cross(np.array([0.0, 0.0, 1.0]), front)
-        rot = np.column_stack([front, width_dir, np.array([0.0, 0.0, 1.0])])
-        pose = sapien.Pose(p=door_center + front * 0.005, q=mat2quat(rot))
-
-        builder = self.scene.create_actor_builder()
-        builder.add_plane_visual(scale=[1.0, w / 2, h / 2], material=mat)
-        builder.initial_pose = pose
-        pic = builder.build_dynamic(name=name)
-        for obj in pic._objs:
-            obj.find_component_by_type(
-                physx.PhysxRigidDynamicComponent
-            ).set_disable_gravity(True)
-        return pic
 
     # ------------------------------------------------------------------ #
     # Episode setup
@@ -297,15 +271,21 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
     def _initialize_episode(self, env_idx: torch.Tensor, options: dict):
         # re-pick the target vegetable and show only its fridge picture
         self._picture_target = int(self._main_rng.randint(self.NUM_VEGGIES))
-        for i, p in enumerate(self._picture_actors):
-            if i == self._picture_target:
-                p.show_visual()
-            else:
-                p.hide_visual()
-        self.picture = self._picture_actors[self._picture_target]
-        super()._initialize_episode(
-            env_idx, options
-        )  # robot pose + picture steps reset
+        self.fridge_pictures.update(
+            self._cue_selection(),
+            torch.ones(self.num_envs, dtype=torch.bool, device=self.device),
+            env_idx,
+        )
+
+        # BaseRoboCasaSimple._initialize_episode puts the robot behind the cup
+        # it randomises on the counter - this scene has no cup, and BaseEnv's own
+        # implementation is a no-op, so the spawn in front of the door is set here.
+        start = self.fridge_pictures.starts[0].copy()
+        agent_pos = self.agent.robot.pose.p[0].cpu().numpy().copy()
+        agent_pos[0] = start[0]
+        agent_pos[1] = start[1]
+        self.agent_pose = Pose.create_from_pq(p=agent_pos, q=start[3:])
+        self.agent.robot.set_pose(self.agent_pose)
 
         # place vegetables and plate at random separated spots on the counter's
         # FRONT STRIP (clear of the wall-cabinet overhang, so the arm can lift)
@@ -372,9 +352,21 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, MyRoboCasaFridgePicture):
     # Task logic
     # ------------------------------------------------------------------ #
 
+    def _cue_selection(self) -> torch.Tensor:
+        """Which card of the group the episode shows: the chosen vegetable."""
+        return torch.full(
+            (self.num_envs,), self._picture_target, dtype=torch.long, device=self.device
+        )
+
     def evaluate(self):
         """Success: the pictured (target) vegetable rests on the plate, not
         grasped, and nearly static."""
+        # The cue is timed: after PICTURE_STEPS control steps every card goes
+        # back off the door, so the robot must remember which one it saw.
+        self.fridge_pictures.update(
+            self._cue_selection(),
+            self.elapsed_steps < self.PICTURE_STEPS,
+        )
         target = self.veggies[self._picture_target]
         target_pos = target.pose.p
         is_grasped = self.agent.is_grasping(target)

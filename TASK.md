@@ -423,14 +423,15 @@ python3 scripts/tree_loc.py --assets robots      # с бинарными асс�
 ## Воспроизводимость: замороженный стек legacy и шум параллельного пула (2026-10-31)
 
 Сиды TakeItBack и Veggie воспроизводятся на модулях, записанных в датасет:
-`robots/fetch/extand_legacy.py`, `robots/fetch/utils_legacy.py`,
-`utils/mikasa/assisted_grasp_legacy.py` (коммит `7b04151`), а
+`robots/fetch/extand_legacy.py` и `robots/fetch/utils_legacy.py`, а
 `planners/myrobocasa_takeit_planner.py` и
 `planners/myrobocasa_fridge_veggies_planner.py` восстановлены из `4119aa4`
 целиком, с заменой только двух строк импорта (`extand` → `extand_legacy`,
-`utils` → `utils_legacy`). Сцены `my_scenes/my_robocasa_takeitback.py` и
-`my_scenes/my_robocasa_fridge_veggies.py` — тоже побайтно из `4119aa4`
-(`16ec7d07`, `d204c9f3`).
+`utils` → `utils_legacy`). Сцена `my_scenes/my_robocasa_takeitback.py` — тоже
+побайтно из `4119aa4` (`16ec7d07`); `my_robocasa_fridge_veggies.py` больше нет
+(2026-11-06, ниже). Копия `utils/mikasa/assisted_grasp_legacy.py` (470 строк)
+удалена: импортёров у неё не было ни одного — записанные сцены зовут
+`utils.mikasa.assisted_grasp` с `MIKASA_AG_LEGACY_DRIVE=1`.
 
 Только `extand` заморожен **наследником, а не копией** (`61a5936`): от
 `4119aa4` отличаются ровно семь кусков — `move_to_pose_with_RRTConnect` (маска
@@ -504,3 +505,53 @@ v_floor=..., v_end=...)`, атрибуты шума в `__init__`) и правк
 `MyRoboCasa_TakeItBack-v1` + `myrobocasa_takeit_planner` переехали в таблицу README и в
 `PLANNER_CASES` (`utils/validate_seeded_replay.py`); `utils/evaluate_{dummy_policy,openpi}.py`
 переведены на эту же пару.
+
+## Одна картинка-подсказка: Veggies переведён на общий `FridgePictures` (2026-11-06)
+
+До этого карточка на холодильнике жила в трёх местах: общий helper
+`utils/fridge_picture.py` (SeasonDish), сцена-обёртка
+`my_scenes/my_robocasa_fridge_picture.py` и свой `_build_picture` внутри Veggies.
+Удалено: `my_scenes/my_robocasa_fridge_picture.py` (131 строка, `MyRoboCasa_FridgePicture-v1`
+зарегистрированным env не был) и `_build_picture` (38 строк) в Veggies.
+`my_scenes/my_robocasa_fridge_veggies.py` теперь `(AssistedGraspTask, BaseRoboCasaSimple)`
++ `FridgePictures(self, textures, width=0.3, front_distance=1.15)`; карточка гаснет
+по времени в `evaluate()` — `self.fridge_pictures.update(self._cue_selection(),
+self.elapsed_steps < self.PICTURE_STEPS)` — как у SeasonDish, а не переопределением
+`step()`; поза робота берётся из `fridge_pictures.starts`, human-render камера
+перенесена в саму сцену. `planners/myrobocasa_fridge_veggies_planner.py:200-201`
+читает `fridge_pictures.home/starts` вместо удалённых `picture_center`/`robot_spawn_pos`
+(`_pose_render_cameras` вызывается безусловно, без правки падал каждый эпизод).
+
+Чем это измеряется (100 HF-сидов Veggies, одна машина, 16 воркеров, state):
+до = 94/100, базовая линия из git-worktree на `cc97e84` воспроизведена сид-в-сид
+(94/100, тот же список отказов), после = **95/100**; порт возвращает 5 сидов
+(100049, 100111, 100123, 100139, 100145) и уносит 4 (100054, 100065, 100108, 100128),
+пересечение — 100079. Сдвиг геометрии измерен точно: спавн `(4.6717, -1.8688)` →
+`(4.6717, -1.9005)` (x и yaw побайтно те же, y −3.17 см — old считался от AABB
+холодильника вместе с ручками, new — от фишки `pos + front*(size/2 + 6 мм)`), карточка
+поднимается с z 0.875 на z 1.225 (+35 см — общая высота SeasonDish, выбранная потому,
+что её видят обе камеры головы;helper поддерживает `z_offset`, так что recorded-высота
+доступна аргументом, а не форком).
+
+Последствие, которое надо знать: сцена Veggies больше не совпадает побайтно с
+записанной в датасет (`d204c9f3` из `veggie/collection_provenance.json`); записанные
+эпизоды не меняются (в них лежат пиксели и действия), но пересобрать их кодом этой
+ветки уже нельзя — для этого остаётся `4119aa4`. `robots/fetch/extand_legacy.py` и
+`robots/fetch/utils_legacy.py` при этом остаются: на них висит TakeItBack.
+
+## Assisted grasp в CabinetSearch5: load-bearing (2026-11-06)
+
+Проверено A/B на 100 HF-сидах cabinet_search5 (`profile_version 7`, сиды 7847000…),
+`MIKASA_IK_BACKEND=mplib`, по 16 воркеров: с `assisted_grasp` как в профиле —
+**99/100** (не проходит только 7847080, `missed`); с `assisted_grasp=False` —
+**80/100** (20 `missed`). Расхождение сид-в-сид: 19, все одного вида — success → missed.
+Механизм: закрытие створки ручкой (`planners/cabinet_retrieval_planner.py:1145
+finish_by_the_handle` → `planners/cabinet_door_bimbo.py:813` `bar grasp`) держит штангу
+только варкой: `held=True weld=2` с assisted grasp против `held=True weld=None` без
+неё, и дальше в логах 38 строк `MISSED: the door did not close` (0 при AG) — пальцы
+сходятся на штанге (`finger_gap=0.0262`), но при тяге дуги проскальзывают.
+Гипотеза «BIMBO не хватает за шкаф, и варка там не нужна» измерением опровергнута:
+`HAND_COLLIDES = True` у `CabinetSearchTask` остаётся.
+Удалено из того же пункта: `utils/mikasa/assisted_grasp_legacy.py` (470 строк) —
+копия привода, заведённая при вендоринге; импортёров у неё не было ни одного,
+записанные legacy-сцены зовут `utils.mikasa.assisted_grasp` с `MIKASA_AG_LEGACY_DRIVE=1`.

@@ -31,7 +31,6 @@ uv run python -m planners.myrobocasa_takeit_planner --help
 | `MikasaCabinetSearch5-v0` | `cabinet_search_planner` | `pd_joint_pos` |
 | `MikasaSameDrawer-v0` | `same_drawer_planner` | `pd_joint_pos` |
 | `MikasaDepthRecall-v1` | `depth_recall_v1_planner` | `pd_joint_pos` |
-| `MyRoboCasa_FridgePicture-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
 
 Запуск одного сида. У задач закреплённого набора профиля нет собственного CLI —
 их гоняет `scripts/collection_episode.py`:
