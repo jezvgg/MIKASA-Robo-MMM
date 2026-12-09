@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import sapien
+from robots.fetch.utils import slerp as _slerp
 
 #: b1k ``plan_descent`` refuses a 2 cm step whose joints move more than this.
 JUMP_RAD = 0.6
@@ -83,18 +84,6 @@ def distinct(qs, cols, threshold: float = DEDUP_RAD) -> list:
             kept.append(q)
     return kept
 
-
-def _slerp(qa, qb, t: float) -> np.ndarray:
-    qa = np.asarray(qa, dtype=float)
-    qb = np.asarray(qb, dtype=float)
-    dot = float(np.dot(qa, qb))
-    if dot < 0.0:
-        qb, dot = -qb, -dot
-    if dot > 0.9995:
-        q = qa + t * (qb - qa)
-        return q / np.linalg.norm(q)
-    theta = math.acos(min(1.0, dot))
-    return (math.sin((1 - t) * theta) * qa + math.sin(t * theta) * qb) / math.sin(theta)
 
 
 def line_poses(hard: sapien.Pose, easy: sapien.Pose, step: float = STEP_M) -> list[sapien.Pose]:

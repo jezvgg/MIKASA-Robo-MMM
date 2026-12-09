@@ -27,6 +27,36 @@ from typing import Optional, Union
 import trimesh
 from robots.fetch.stepping import pose_error
 
+
+def slerp(q0, q1, t: float) -> np.ndarray:
+    """Shortest-arc interpolation between two `(w, x, y, z)` quaternions.
+
+    Args:
+        q0, q1: the endpoints, `(w, x, y, z)`; normalised here, so a simulator
+            quaternion with a little drift is fine.
+        t: 0 gives `q0`, 1 gives `q1`.
+
+    Returns:
+        float64 `(w, x, y, z)`, unit length.
+
+    Example:
+        >>> np.round(slerp([1.0, 0, 0, 0], [0.0, 1, 0, 0], 0.5), 4).tolist()
+        [0.7071, 0.7071, 0.0, 0.0]
+    """
+    a = np.asarray(q0, dtype=np.float64)
+    b = np.asarray(q1, dtype=np.float64)
+    a = a / np.linalg.norm(a)
+    b = b / np.linalg.norm(b)
+    d = float(np.dot(a, b))
+    if d < 0.0:                      # take the short way round
+        b, d = -b, -d
+    if d > 0.9995:                   # nearly identical: lerp and renormalise
+        out = a + t * (b - a)
+        return out / np.linalg.norm(out)
+    th = np.arccos(np.clip(d, -1.0, 1.0))
+    s = np.sin(th)
+    return (np.sin((1 - t) * th) / s) * a + (np.sin(t * th) / s) * b
+
 #: A screw refused by a collision or a joint limit with this much of the twist left (the
 #: norm of the remaining [v, w]*theta — metres and radians mixed; 0.01 is ~1 cm or ~0.6 deg)
 #: is accepted at its previous knot when that knot is within the goal tolerance — see

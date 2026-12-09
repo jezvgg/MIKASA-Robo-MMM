@@ -11,6 +11,7 @@ import sapien
 
 from planners.oracle import oracle_common as common
 from robots.fetch.base_yaw import SWEEP_REFUSAL
+from robots.fetch.utils import slerp
 
 
 class _Tee:
@@ -116,36 +117,6 @@ def level_correction(q) -> np.ndarray:
     axis = np.array([1.0, 0.0, 0.0]) if n < 1e-9 else axis / n
     half = np.arccos(dot) / 2.0
     return np.array([np.cos(half), *(np.sin(half) * axis)], dtype=np.float64)
-
-
-def slerp(q0, q1, t: float) -> np.ndarray:
-    """Shortest-arc interpolation between two `(w, x, y, z)` quaternions.
-
-    Args:
-        q0, q1: the endpoints, `(w, x, y, z)`.
-        t: 0 gives `q0`, 1 gives `q1`.
-
-    Returns:
-        float64 `(w, x, y, z)`, unit length.
-
-    Example:
-        >>> import numpy as np
-        >>> np.round(slerp([1.0, 0, 0, 0], [0.0, 1, 0, 0], 0.5), 4).tolist()
-        [0.7071, 0.7071, 0.0, 0.0]
-    """
-    a = np.asarray(q0, dtype=np.float64)
-    b = np.asarray(q1, dtype=np.float64)
-    a = a / np.linalg.norm(a)
-    b = b / np.linalg.norm(b)
-    d = float(np.dot(a, b))
-    if d < 0.0:                      # take the short way round
-        b, d = -b, -d
-    if d > 0.9995:                   # nearly identical: lerp and renormalise
-        out = a + t * (b - a)
-        return out / np.linalg.norm(out)
-    th = np.arccos(np.clip(d, -1.0, 1.0))
-    s = np.sin(th)
-    return (np.sin((1 - t) * th) / s) * a + (np.sin(t * th) / s) * b
 
 
 def move_via(env, planner, task, target, *, who: str, stage: str, legs: int = 2,

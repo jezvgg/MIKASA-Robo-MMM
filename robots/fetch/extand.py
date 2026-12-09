@@ -35,6 +35,7 @@ from robots.fetch.stepping import (
     report,
 )
 from robots.fetch.utils import (
+    slerp,
     SapienPlannerV2,
     SapienPlanningWorldV2,
 )
@@ -1499,29 +1500,8 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
 
     @staticmethod
     def _slerp(q0, q1, t: float) -> np.ndarray:
-        """Shortest-arc interpolation between two `(w, x, y, z)` quaternions.
-
-        A line-for-line copy of `planners.oracle.oracle_common.slerp`, which is
-        what `move_via` places its legs with. It is copied rather than imported because
-        the solver must not import from `planners.oracle` (see `_report`), and it
-        must be the same function rather than merely a correct one: the probe measures
-        the ceiling for a fix built out of those legs, so a midpoint that differs from
-        `move_via`'s would measure a different thing. Pinned by
-        `tests/test_solver_stepping.py::test_the_probes_slerp_is_the_one_move_via_interpolates_its_legs_with`.
-        """
-        a = np.asarray(q0, dtype=np.float64)
-        b = np.asarray(q1, dtype=np.float64)
-        a = a / np.linalg.norm(a)
-        b = b / np.linalg.norm(b)
-        d = float(np.dot(a, b))
-        if d < 0.0:                      # take the short way round
-            b, d = -b, -d
-        if d > 0.9995:                   # nearly identical: lerp and renormalise
-            out = a + t * (b - a)
-            return out / np.linalg.norm(out)
-        th = np.arccos(np.clip(d, -1.0, 1.0))
-        s = np.sin(th)
-        return (np.sin((1 - t) * th) / s) * a + (np.sin(t * th) / s) * b
+        """`robots.fetch.utils.slerp`, the function `move_via` places its legs with."""
+        return slerp(q0, q1, t)
 
     def _probe_screw_split(self, target_tcp_pose, only_manipulate, screw_status,
                            fractions=(0.5, 0.25)) -> None:
