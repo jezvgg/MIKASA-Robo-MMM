@@ -286,16 +286,11 @@ def planner_kwargs(spec: TaskSpec, profile: dict | None, seed: int, args) -> dic
         kwargs["vis"] = True
     if profile is not None:
         cfg = profile["planner"]
-        if cfg.get("noise_owner") == "planner":
-            # A legacy planner seeds and applies its own noise inside planning();
-            # the profile pins the env, not a second noise layer.
-            pass
-        else:
-            kwargs.update(
-                waypoint_noise_seed=seed + cfg["noise_seed_offset"],
-                waypoint_noise_m=cfg["waypoint_noise_m"],
-            )
-        if cfg.get("noise_owner") != "planner" and "action_noise" in cfg:
+        kwargs.update(
+            waypoint_noise_seed=seed + cfg["noise_seed_offset"],
+            waypoint_noise_m=cfg["waypoint_noise_m"],
+        )
+        if "action_noise" in cfg:
             kwargs.update(action_noise=cfg["action_noise"], noise_hold=cfg["noise_hold"],
                           execution_noise_seed=seed + cfg["execution_noise_seed_offset"])
     if args.blind:

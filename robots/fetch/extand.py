@@ -2513,6 +2513,8 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
             # measured angles; deliberate gaze changes use hold_head().
             body_action = self.env_agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
             body_action[2] = qpos_dict[f"scene-0-{self.robot.name}_torso_lift_joint"]
+            if self.head_zero_on_hold:          # the recorded TakeIt/Veggie tapes park it
+                body_action[0] = body_action[1] = 0.0
             if body_hold is not None:
                 # The TakeIt path holds the torso where the plan started while the arm
                 # plays its knots, so a lifted torso cannot drift with the arm. Yaw is
@@ -2537,6 +2539,9 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
             stall = gate and stalled < self.DELTA_LAG_MAX_STALL and self._arm_lag(arm_action) > self.DELTA_LAG_GATE
             if stall:
                 base_action[:] = 0.0
+            # Identity unless a caller set `action_noise`/`noise_hold` (the legacy
+            # planners do; the collection path uses ExecutionNoise instead).
+            arm_action = self._apply_execution_noise(arm_action)
             action = self._compose(arm_action, body_action, base_action)
             if self.verbose:
                 print("arm Action:", np.round(arm_action, 4))
@@ -2588,6 +2593,8 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
                 body_action[2] = qpos_dict_final[
                     f"scene-0-{self.robot.name}_torso_lift_joint"
                 ]
+                if self.head_zero_on_hold:
+                    body_action[0] = body_action[1] = 0.0
 
                 base_action = np.array([0.0, 0.0])
 
@@ -2617,7 +2624,8 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
                     .numpy()[0]
                 )
 
-                action = self._compose(arm_action, body_action, base_action)
+                action = self._compose(
+                    self._apply_execution_noise(arm_action), body_action, base_action)
                 if self.verbose:
                     print("arm Action:", np.round(arm_action, 4))
                     print("body Action:", np.round(body_action, 4))

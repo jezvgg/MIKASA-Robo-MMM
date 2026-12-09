@@ -9,7 +9,7 @@ import torch
 
 import my_scenes  # noqa: F401 — register the benchmark environment
 from robots.fetch.actions import base_cmd as _base_cmd
-from robots.fetch.extand_legacy import FetchMotionPlanningSapienSolver
+from robots.fetch.extand import FetchMotionPlanningSapienSolver
 from utils.planners_utils import lower_torso_smooth
 from utils.tray_episode_checkers import TrayEpisodeCheckers
 
@@ -25,17 +25,17 @@ EXECUTION_ACTION_NOISE = float(os.environ.get("MIKASA_ACTION_NOISE", "0.001"))
 EXECUTION_NOISE_HOLD = int(os.environ.get("MIKASA_NOISE_HOLD", "10"))
 
 
-def _waypoint_jitter(scale, rng):
+def _waypoint_jitter(scale, rng, amplitude=WAYPOINT_NOISE):
     """Return the TakeIt-style seeded, relative waypoint perturbation."""
-    return float(rng.uniform(-WAYPOINT_NOISE, WAYPOINT_NOISE) * scale)
+    return float(rng.uniform(-amplitude, amplitude) * scale)
 
 
-def _sample_waypoint_offsets(seed):
+def _sample_waypoint_offsets(seed, amplitude=WAYPOINT_NOISE):
     rng = np.random.default_rng(int(seed))
     return {
-        "wp3_standoff_m": _waypoint_jitter(VEGETABLE_APPROACH_STANDOFF_M, rng),
-        "wp12_pot_radius_m": _waypoint_jitter(POT_APPROACH_RADIUS_M, rng),
-        "wp14_hover_clearance_m": _waypoint_jitter(WP14_HOVER_CLEARANCE_M, rng),
+        "wp3_standoff_m": _waypoint_jitter(VEGETABLE_APPROACH_STANDOFF_M, rng, amplitude),
+        "wp12_pot_radius_m": _waypoint_jitter(POT_APPROACH_RADIUS_M, rng, amplitude),
+        "wp14_hover_clearance_m": _waypoint_jitter(WP14_HOVER_CLEARANCE_M, rng, amplitude),
     }
 
 
@@ -1026,12 +1026,26 @@ def _finish_placement(env, planner, target_veg):
     return success
 
 
-def planning(env, seed, debug=False):
+def planning(
+    env,
+    seed,
+    debug=False,
+    waypoint_noise_seed=None,
+    waypoint_noise_m=WAYPOINT_NOISE,
+    action_noise=EXECUTION_ACTION_NOISE,
+    noise_hold=EXECUTION_NOISE_HOLD,
+    execution_noise_seed=None,
+):
     """Always finalize episode diagnostics, including fail-fast/exception exits."""
     result = False
     error = None
     try:
-        result = bool(_planning_episode(env, seed, debug=debug))
+        result = bool(_planning_episode(
+            env, seed, debug=debug,
+            waypoint_noise_seed=waypoint_noise_seed, waypoint_noise_m=waypoint_noise_m,
+            action_noise=action_noise, noise_hold=noise_hold,
+            execution_noise_seed=execution_noise_seed,
+        ))
         return result
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -1056,7 +1070,16 @@ def planning(env, seed, debug=False):
                 del task._veggie_episode_checkers
 
 
-def _planning_episode(env, seed, debug=False):
+def _planning_episode(
+    env,
+    seed,
+    debug=False,
+    waypoint_noise_seed=None,
+    waypoint_noise_m=WAYPOINT_NOISE,
+    action_noise=EXECUTION_ACTION_NOISE,
+    noise_hold=EXECUTION_NOISE_HOLD,
+    execution_noise_seed=None,
+):
     _install_render_cameras(env)
     env.reset(seed=seed, options={"reconfigure": True})
     scene = env.unwrapped
@@ -1070,13 +1093,17 @@ def _planning_episode(env, seed, debug=False):
     planner = FetchMotionPlanningSapienSolver(
         env, base_pose=agent.robot.pose, vis=False, debug=debug
     )
+    # The recorded TakeItBack/Veggie tapes parked the head during body drives.
+    planner.head_zero_on_hold = True
     planner.MAX_REFINE_STEPS = 100
-    planner.action_noise = EXECUTION_ACTION_NOISE
-    planner.noise_hold = EXECUTION_NOISE_HOLD
-    planner.set_execution_noise_seed(seed)
+    planner.action_noise = float(action_noise)
+    planner.noise_hold = int(noise_hold)
+    planner.set_execution_noise_seed(
+        seed if execution_noise_seed is None else int(execution_noise_seed))
     # This task opts into target noise only for the carried transfer at WP14.
     planner.execution_noise_enabled = False
-    waypoint_offsets = _sample_waypoint_offsets(seed)
+    waypoint_offsets = _sample_waypoint_offsets(
+        seed if waypoint_noise_seed is None else waypoint_noise_seed, waypoint_noise_m)
     planner.waypoint_offsets = waypoint_offsets
     env.log_event(
         "execution_noise", "Seeded arm-target noise configured",
@@ -1086,7 +1113,7 @@ def _planning_episode(env, seed, debug=False):
     )
     env.log_event(
         "waypoint_noise", "Seeded waypoint offsets configured",
-        seed=int(seed), relative_scale=WAYPOINT_NOISE,
+        seed=int(seed), relative_scale=waypoint_noise_m,
         offsets_m=waypoint_offsets,
     )
 

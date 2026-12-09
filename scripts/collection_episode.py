@@ -76,6 +76,9 @@ def main():
     seed = args.seed
     seed_everything(seed)
     env = experiment_env(profile, **kwargs)
+    from planners.runner import install_runtime
+
+    env = install_runtime(env, name=args.task, log_dir=None, log_freq=0)
     base = env.unwrapped
     assisted_grasp = profile_env_kwargs(profile, **kwargs)["assisted_grasp"]
     if args.video_dir:
@@ -97,8 +100,6 @@ def main():
             return out
 
         base.step = traced_step
-    env.log_event = lambda event, message, **extra: print(
-        f"[event] step={int(base.elapsed_steps.reshape(-1)[0])} {event} {message}", flush=True)
     verdict = None
     try:
         if args.actions is not None:

@@ -1016,7 +1016,7 @@ def test_episode_checkers_are_finalized_after_exception():
     env = Mock(unwrapped=SimpleNamespace())
     checker = Mock(summary=Mock(return_value={"checker_steps": 12}))
 
-    def failing_episode(env, seed, debug=False):
+    def failing_episode(env, seed, debug=False, **_noise):
         env.unwrapped._veggie_episode_checkers = checker
         raise RuntimeError("planning failed")
 

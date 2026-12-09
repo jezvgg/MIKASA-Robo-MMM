@@ -73,11 +73,11 @@
   },
   "planner": {
     "module": "planners.myrobocasa_takeit_planner",
-    "noise_owner": "planner",
+    "noise_seed_offset": 0,
     "waypoint_noise_m": 0.05,
     "action_noise": 0.001,
     "noise_hold": 10,
-    "seeding": "seed_everything(seed) inside planning(); no profile offsets",
+    "execution_noise_seed_offset": 0,
     "motion_parameters": {}
   },
   "assisted_grasp": "Profile 21 = profile 20 with assisted_grasp=True in env_kwargs (owner 2026-10-17: training and evaluation use the assisted-grasp environment only). OmniGibson's rule in utils/mikasa/assisted_grasp.py: the apple is welded rigidly and a drawer handle is held by a spherical joint while >=2 fingers touch it with the object between the pads and the gripper is closing; released when the gripper opens. Every env of the collection (oracle, native and held-action replays, RGB render) is built from these kwargs.",

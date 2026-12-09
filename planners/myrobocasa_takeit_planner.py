@@ -18,7 +18,7 @@ from mani_skill.agents.robots import Fetch
 
 from my_scenes.my_robocasa_takeitback import MyRoboCasaSceneTakeItBack
 from planners.oracle.oracle_takeitback import _tcp_to
-from robots.fetch.extand_legacy import (
+from robots.fetch.extand import (
     OPEN,
     PLANNING_TIME,
     RRT_RANGE,
@@ -112,8 +112,11 @@ def _heading_error(agent: Fetch, direction: np.ndarray) -> float:
     return float(abs(np.arctan2(cross, np.dot(current, target))))
 
 
-def _waypoint_jitter(scale: float, rng: np.random.Generator) -> float:
-    return float(rng.uniform(-WAYPOINT_NOISE, WAYPOINT_NOISE) * scale)
+def _waypoint_jitter(
+    scale: float, rng: np.random.Generator, amplitude: float = WAYPOINT_NOISE
+) -> float:
+    """A relative waypoint perturbation, +-`amplitude` * `scale` (profile-owned)."""
+    return float(rng.uniform(-amplitude, amplitude) * scale)
 
 
 def _pregrasp_drive_distance(cup_position, tcp_position, forward, gap) -> float:
@@ -740,10 +743,20 @@ def planning(
     debug: bool = False,
     vis: bool | None = None,
     info: bool = False,
+    waypoint_noise_seed: int | None = None,
+    waypoint_noise_m: float = WAYPOINT_NOISE,
+    action_noise: float = EXECUTION_ACTION_NOISE,
+    noise_hold: int = EXECUTION_NOISE_HOLD,
+    execution_noise_seed: int | None = None,
 ) -> bool:
     started = time.perf_counter()
     try:
-        return _planning_episode(env, seed, debug=debug, vis=vis, info=info)
+        return _planning_episode(
+            env, seed, debug=debug, vis=vis, info=info,
+            waypoint_noise_seed=waypoint_noise_seed, waypoint_noise_m=waypoint_noise_m,
+            action_noise=action_noise, noise_hold=noise_hold,
+            execution_noise_seed=execution_noise_seed,
+        )
     finally:
         task = env.unwrapped
         checkers = getattr(task, "_tray_episode_checkers", None)
@@ -770,6 +783,11 @@ def _planning_episode(
     debug: bool = False,
     vis: bool | None = None,
     info: bool = False,
+    waypoint_noise_seed: int | None = None,
+    waypoint_noise_m: float = WAYPOINT_NOISE,
+    action_noise: float = EXECUTION_ACTION_NOISE,
+    noise_hold: int = EXECUTION_NOISE_HOLD,
+    execution_noise_seed: int | None = None,
 ) -> bool:
     if vis is None:
         vis = env.unwrapped.render_mode == "human"
@@ -781,12 +799,15 @@ def _planning_episode(
     checkers = TrayEpisodeCheckers(task)
     task._tray_episode_checkers = checkers
     env.add_step_observer(checkers.callback)
-    waypoint_rng = np.random.default_rng(seed)
+    # Noise is the profile's, like the MIKASA oracles: the seed and the amplitude
+    # arrive as call arguments; the module constants are only the bare-script default.
+    waypoint_rng = np.random.default_rng(
+        seed if waypoint_noise_seed is None else int(waypoint_noise_seed))
     waypoint_offsets = {
-        "wp2_alignment": _waypoint_jitter(CUP_ALIGNMENT_SCALE, waypoint_rng),
-        "wp4_standoff": _waypoint_jitter(COUNTER_STANDOFF, waypoint_rng),
-        "wp5_pregrasp": _waypoint_jitter(PREGRASP_GAP, waypoint_rng),
-        "wp9_retreat": _waypoint_jitter(RETREAT_DISTANCE, waypoint_rng),
+        "wp2_alignment": _waypoint_jitter(CUP_ALIGNMENT_SCALE, waypoint_rng, waypoint_noise_m),
+        "wp4_standoff": _waypoint_jitter(COUNTER_STANDOFF, waypoint_rng, waypoint_noise_m),
+        "wp5_pregrasp": _waypoint_jitter(PREGRASP_GAP, waypoint_rng, waypoint_noise_m),
+        "wp9_retreat": _waypoint_jitter(RETREAT_DISTANCE, waypoint_rng, waypoint_noise_m),
     }
 
     planner = FetchMotionPlanningSapienSolver(
@@ -796,9 +817,12 @@ def _planning_episode(
         print_env_info=info,
         debug=debug,
     )
-    planner.action_noise = EXECUTION_ACTION_NOISE
-    planner.noise_hold = EXECUTION_NOISE_HOLD
-    planner.set_execution_noise_seed(seed)
+    # The recorded TakeItBack/Veggie tapes parked the head during body drives.
+    planner.head_zero_on_hold = True
+    planner.action_noise = float(action_noise)
+    planner.noise_hold = int(noise_hold)
+    planner.set_execution_noise_seed(
+        seed if execution_noise_seed is None else int(execution_noise_seed))
 
     # Keep cup as a real obstacle throughout planning; only grasp stages may
     # later opt into contact explicitly.
@@ -827,7 +851,7 @@ def _planning_episode(
     env.log_event(
         "waypoint_noise",
         "Seeded bounded waypoint offsets",
-        scale=WAYPOINT_NOISE,
+        scale=waypoint_noise_m,
         offsets=waypoint_offsets,
     )
     initial_tray_position = task.tray.pose.p[0].cpu().numpy()[:3].copy()

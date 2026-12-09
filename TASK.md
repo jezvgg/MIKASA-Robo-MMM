@@ -587,11 +587,14 @@ env id, класс сцены, модуль планировщика и его �
 раннер терял его и water_plants падал на `assert ... pd_joint_pos`, а
 cabinet_retrieval выдавал `no_plan` на 84 шагах).
 
-TakeItBack и Veggies получили профили (`legacy_task`, `noise_owner: planner`), так что
-оба теперь воспроизводимы и через коллекцию. `utils_legacy.py` стал реэкспортом
-`utils.py`: полная копия различалась только отсутствием маршрутизации `IK()` через
-`ik_backend`, а её классы никогда не создавались — `extand_legacy` наследует `extand`,
-который импортирует `robots.fetch.utils`.
+TakeItBack и Veggies получили профили (`legacy_task`), так что оба воспроизводимы и
+через коллекцию. Шум у них теперь профильный, как у MIKASA-оракулов: `planning()`
+принимает `waypoint_noise_seed`, `waypoint_noise_m`, `action_noise`, `noise_hold`,
+`execution_noise_seed`, а константы модуля остались только дефолтом для голого
+`python planners/...py`. `utils_legacy.py` стал реэкспортом `utils.py`: полная копия
+различалась только отсутствием маршрутизации `IK()` через `ik_backend`, а её классы
+никогда не создавались — все планировщики наследуют `robots/fetch/extand.py`, который
+импортирует `robots.fetch.utils`.
 
 Проверка — сравнение с baseline на тех же сидах (CPU, `MS_ASSET_DIR` с RoboCasa):
 same_drawer 8250000 → 1076, depth_recall 7965000 → 2772, cabinet_search5 7847000 → 898,
@@ -610,3 +613,37 @@ legacy-тройку (takeitback, veggie, my_robocasa) нужно последо�
 8250000-8250005, depth_recall 7965000-7965005, cabinet_search5 7847000-7847005,
 season_dish 7700000-7700005) дают ВЕРДИКТ И ЧИСЛО ШАГОВ, совпадающие с develop
 поэпизодно, включая единственный провал develop — season_dish 7700002 missed@374.
+
+## Один солвер: `extand_legacy` удалён (2026-12-09)
+
+`robots/fetch/extand_legacy.py` был подклассом `extand.py` с пятью переопределениями
+(368 строк): `_from_abs`, `_hold_targets`, `turn_in_place`, `_plan_base_yaw`,
+`follow_forward_path_w_refinement` плюс копия `move_to_pose_with_RRTConnect`. Решение
+пользователя — оставить только базовый `extand`, а шум брать так же, как в сценах
+SameDrawer (профиль/коллекция), а не из второго класса. Сделано:
+
+* `follow_forward_path_w_refinement` в базовом классе снова применяет
+  `_apply_execution_noise` к действию руки (в цикле и в refinement) — тождество при
+  `action_noise == 0`, поэтому оракулы не меняются;
+* `head_zero_on_hold = True` в трёх legacy-планировщиках (записанные тейпы парковали
+  голову при движении тела); по умолчанию флаг остаётся `False`;
+* шум TakeItBack/Veggies приходит аргументами `planning()` из профиля
+  (`noise_seed_offset: 0`, `waypoint_noise_m: 0.05`, `action_noise: 0.001`,
+  `noise_hold: 10`), `planners.runner.planner_kwargs` больше не различает
+  `noise_owner`;
+* `scripts/collection_episode.py` ставит `install_runtime` (Null/PlannerLogger), потому
+  что legacy-планировщики зовут `add_step_observer`/`track_object`/`log_event`.
+
+Что сместилось: вердикты тройки те же, длины эпизодов — нет. takeitback 400 —
+success@1260 (было 1268), veggie 400 соло — missed@715 (было 765), my_robocasa 400 —
+missed@497 (было 625). Причина — не шум, а сознательное ужесточение базового класса:
+`turn_in_place` считает развёрнутый угол и выбирает достижимый кандидат по лимитам
+`root_z_rotation_joint`, `_plan_base_yaw` отказывает за пределами лимитов, а stall
+шва по отставанию руки включён только для `pd_joint_delta_pos` (в `pd_joint_pos` шаг
+контроллера не ограничен 0.1 рад, и комментарий базового класса это объясняет).
+Legacy-гейт был шире (`control_mode in COMPOSE_MODES`) — возвращать его не стали.
+
+Записанные датасеты TakeItBack/Veggies после удаления воспроизводятся только из
+коммита `4119aa4`; на ветке их эпизоды будут другими по числу шагов при том же
+вердикте. Оракульные задачи не затронуты: same_drawer 8250000 → 1076 после правки,
+`pytest tests utils/collection -m "not gpu_sim"` — 435 passed, 6 skipped.
