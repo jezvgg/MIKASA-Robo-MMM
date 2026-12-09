@@ -11,13 +11,16 @@ import numpy as np
 DATASET_REPO_ID = "MIKASA-Robo-MMM/MIKASA-Robo-MMM"
 # The HF root repo contains six independent task datasets. This inventory defines
 # dataset scope, not executable profile availability; profile.py:TASKS is narrower.
+# Derived from the registry so a renamed planner module moves the dataset with it:
+# the key is the dataset's own name, which is not always the task key.
+from utils.task_registry import TASKS as _TASKS  # noqa: E402  (kept beside its use)
+
+# The order is the HF root listing's, not the registry's: it is the order the
+# datasets appear to a reader of the hub repo.
+DATASET_ORDER = ("takeitback", "veggie", "samedrawer", "seasondish", "cabinetsearch", "depthrecall")
+_BY_DATASET = {spec.dataset_key: spec for spec in _TASKS.values() if spec.dataset_key}
 DATASET_TASK_PLANNERS = {
-    "takeitback": "planners.myrobocasa_takeit_planner",
-    "veggie": "planners.myrobocasa_fridge_veggies_planner",
-    "samedrawer": "planners.same_drawer_planner",
-    "seasondish": "planners.season_dish_planner",
-    "cabinetsearch": "planners.cabinet_search_planner",
-    "depthrecall": "planners.depth_recall_v1_planner",
+    key: _BY_DATASET[key].planner_module for key in DATASET_ORDER
 }
 
 ROBOT = "ds_fetch"

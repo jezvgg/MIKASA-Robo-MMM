@@ -175,3 +175,11 @@ def test_unpinned_env_is_built_in_the_shared_control_mode(monkeypatch):
     runner.build_env(task, args)
     assert seen["env_id"] == "MikasaWaterPlants-v0"
     assert seen["control_mode"] == "pd_joint_pos"
+
+
+def test_the_hub_listing_and_the_registry_name_the_same_datasets():
+    from utils.collection.contract import DATASET_ORDER, DATASET_TASK_PLANNERS
+    from utils.task_registry import dataset_keys
+
+    assert set(DATASET_ORDER) == set(dataset_keys())
+    assert tuple(DATASET_TASK_PLANNERS) == DATASET_ORDER
