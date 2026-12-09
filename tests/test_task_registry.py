@@ -195,3 +195,14 @@ def test_a_crashing_planner_is_not_mistaken_for_a_miss(monkeypatch):
     monkeypatch.setattr(runner, "run", boom)
     assert runner.EXIT_ERROR != runner.EXIT_MISSED
     assert runner.main(spec("same_drawer"), lambda env, seed: True, ["--no-video"]) == runner.EXIT_ERROR
+
+
+def test_legacy_profiles_are_not_language_collectable():
+    import pytest
+
+    from utils.collection.profile import profile_instructions
+    from utils.task_registry import spec
+
+    with pytest.raises(ValueError, match="declares no INSTRUCTIONS"):
+        profile_instructions(spec("takeitback").load_profile())
+    assert profile_instructions(spec("same_drawer").load_profile())

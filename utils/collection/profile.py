@@ -184,6 +184,13 @@ def profile_instructions(profile):
     _, module, _ = TASKS[profile_name(profile["env_id"])]
     task = importlib.import_module(module)
     version = profile["env_kwargs"].get("instruction_version")
+    if not hasattr(task, "INSTRUCTIONS"):
+        # The three MyRoboCasa scenes never declared language; their datasets carry no
+        # prompt. Refuse here rather than handing an empty prompt to a policy.
+        raise ValueError(
+            f"{profile['env_id']} declares no INSTRUCTIONS: its episodes carry no "
+            "language instruction, so the profile cannot be used for language collection"
+        )
     texts = task.INSTRUCTIONS if version is None else task.INSTRUCTION_VERSIONS[version]
     return set(texts) | set(getattr(task, "INSTRUCTIONS_NUDGE", ()))
 
