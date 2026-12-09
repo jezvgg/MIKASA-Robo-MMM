@@ -84,37 +84,6 @@ class FetchMotionPlanningSapienSolver(_RecordedLineage):
             return result
         return self.follow_path(result, refine_steps=refine_steps)
 
-    def _compose(self, arm_target, body_target, base_action):
-        """One env action from ABSOLUTE arm and body targets, in the env's control mode.
-
-        Every primitive of this class computes what it wants the joints AT — the next
-        knot of a plan, the measured pose to hold, a head target — and hands it here.
-        In `pd_joint_pos` that is the action. In `pd_joint_delta_pos` the action is
-        `(target - measured) / step`, clipped to [-1, 1]: holding is a zero, a knot
-        within one step of the arm is reached exactly, a farther one is approached at
-        the controller's rate (the caller's refinement loop keeps re-issuing it). The
-        measured pose is read here, at the step, never cached (the delta controller
-        anchors to the pose of the step it is applied on). The absolute form is kept
-        for the tape (`start_tape`), whatever the mode.
-
-        Args:
-            arm_target: (7,) absolute arm joint targets, in the arm controller's order.
-            body_target: (3,) absolute [head_pan, head_tilt, torso_lift].
-            base_action: (2,) normalized base velocities [forward, yaw].
-
-        Returns:
-            the (13,) action for `env.step`.
-
-        Example:
-            >>> a = planner._compose(arm_q, np.array([0.0, 0.0, torso]), np.zeros(2))  # doctest: +SKIP
-        """
-        arm_target = np.asarray(arm_target, dtype=np.float64).reshape(-1)
-        body_target = np.asarray(body_target, dtype=np.float64).reshape(-1)
-        base_action = np.asarray(base_action, dtype=np.float64).reshape(-1).copy()
-        base_action[np.abs(base_action) < 1e-6] = 0.0
-        self._last_abs = np.hstack([arm_target, self.gripper_state, body_target, base_action])
-        return self._from_abs(self._last_abs)
-
     def _from_abs(self, vec):
         """The action for the env's control mode from the ABSOLUTE form
         `[arm targets, gripper, body targets, base velocities]` (a tape entry)."""

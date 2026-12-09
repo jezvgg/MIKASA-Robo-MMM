@@ -371,12 +371,13 @@ class PandaArmSolverV2(PandaArmMotionPlanningSolver):
 
     def move_to_pose_with_RRTConnect(
         self, pose: sapien.Pose, dry_run: bool = False, refine_steps: int = 0,
-        mask=_MASK_UNSET, base_free: bool = False,
+        mask=_MASK_UNSET, n_init_qpos: int | None = None, base_free: bool = False,
     ):
         """RRTConnect to `pose`, with the base masked out of the reach by default.
 
         See `RRT_BASE_MASK`: `base_free=True` is the old behaviour, and an explicit `mask=`
-        still wins over both.
+        still wins over both. ``n_init_qpos`` is forwarded to mplib only when given:
+        the pandas that use this class let mplib pick, `ds_fetch` asks for 20.
         """
         mask, fixed = _rrt_base_defaults(mask, base_free)
         pose = to_sapien_pose(pose)
@@ -394,6 +395,7 @@ class PandaArmSolverV2(PandaArmMotionPlanningSolver):
             rrt_range=RRT_RANGE,
             simplify=True,
             mask=mask,
+            **(dict(n_init_qpos=n_init_qpos) if n_init_qpos is not None else {}),
             fixed_joint_indices=fixed,
         )
         if result["status"] != "Success":
@@ -569,39 +571,9 @@ class PandaArmSapienSolver(PandaArmSolverV2):
         n_init_qpos=20,
         base_free: bool = False,
     ):
-        """RRTConnect to `pose`, with the base masked out of the reach by default.
-
-        See `RRT_BASE_MASK`: `base_free=True` is the old behaviour, and an explicit `mask=`
-        still wins over both.
-        """
-        mask, fixed = _rrt_base_defaults(mask, base_free)
-        pose = to_sapien_pose(pose)
-        if self.grasp_pose_visual is not None:
-            self.grasp_pose_visual.set_pose(pose)
-        pose = mplib.Pose(p=pose.p, q=pose.q)
-        result = self.planner.plan_pose(
-            pose,
-            self.robot.get_qpos().cpu().numpy()[0],
-            time_step=self.base_env.control_timestep,
-            # use_point_cloud=self.use_point_cloud,
-            wrt_world=True,
-            verbose=True,
-            planning_time=PLANNING_TIME,
-            rrt_range=RRT_RANGE,
-            simplify=True,
-            mask=mask,
-            n_init_qpos=n_init_qpos,
-            fixed_joint_indices=fixed,
-        )
-        if result["status"] != "Success":
-            print(result["status"])
-            self.render_wait()
-            return -1
-        _report_rrt_pose(self, result, mask)
-        self.render_wait()
-        if dry_run:
-            return result
-        return self.follow_path(result, refine_steps=refine_steps)
+        """`PandaArmSolverV2.move_to_pose_with_RRTConnect`, 20 IK starts by default."""
+        return super().move_to_pose_with_RRTConnect(
+            pose, dry_run, refine_steps, mask, n_init_qpos, base_free)
 
 
 class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
