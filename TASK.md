@@ -555,3 +555,53 @@ finish_by_the_handle` → `planners/cabinet_door_bimbo.py:813` `bar grasp`) де
 Удалено из того же пункта: `utils/mikasa/assisted_grasp_legacy.py` (470 строк) —
 копия привода, заведённая при вендоринге; импортёров у неё не было ни одного,
 записанные legacy-сцены зовут `utils.mikasa.assisted_grasp` с `MIKASA_AG_LEGACY_DRIVE=1`.
+
+## Один контракт на все задачи: реестр, раннер, профили (2026-12-09)
+
+До этого дня у каждой задачи был свой способ запуска: пять планировщиков имели
+`__main__` с несовместимыми флагами (`--seed` по умолчанию 3 у одного, 1000 у другого,
+11 у третьего; `--assisted-grasp` то `store_true`, то `BooleanOptionalAction`), четыре
+не имели командной строки вовсе, а `gym.make` в каждом `__main__` собирался по-своему —
+то есть `python planners/X.py` и `scripts/collection_episode.py` запускали РАЗНЫЕ
+среды (разные `sim_config`, `control_mode`, `assisted_grasp`).
+
+Теперь источник правды один — `utils/task_registry.py` (`TaskSpec` + `TASKS`):
+env id, класс сцены, модуль планировщика и его вход (`solve`/`planning`), профиль,
+ключ датасета, `scene_idx`, `control_mode`, `sim_config`, `render_backend`,
+`instruction_version`. `TASKS.collection.profile.TASKS` больше не отдельный список,
+а `profile_tasks()` из реестра; `tests/test_task_registry.py` держит оба соответствия.
+
+Командная строка — `planners/runner.py`, одинаковая для всех: `--seed`, `--scene-idx`,
+`--control-mode`, `--obs-mode`, `--sim-backend`, `--render-mode`, `--video-dir`,
+`--no-video`, `--trajectory-out`, `--log-dir`, `--log-freq`, `--max-steps`,
+`--assisted-grasp/--no-assisted-grasp`, `--ik-backend`, `--ik-chain`, `--blind`,
+`--debug`, `--vis`, `--info`, `--json`, `--list-tasks`. Один формат итоговой строки
+(`task=... seed=... pinned=0|1 verdict=... success=... steps=...`) и коды выхода:
+0 success, 1 missed, 2 usage, 3 ошибка, 4 no_plan, 5 truncated. `utils/test_planner.py`
+принимает `--task` и берёт сцену/планировщик/дефолты из реестра.
+
+Закреплённая задача (`pinned`) собирает среду через свой профиль — те же
+`motion_parameters` и тот же шум, что у коллекции; `--control-mode`/`--sim-backend`
+для неё запрещены, чтобы нельзя было незаметно уйти с записанного контракта.
+Незакреплённая — из полей `TaskSpec` (и всегда в `control_mode` реестра: до 2026-12-09
+раннер терял его и water_plants падал на `assert ... pd_joint_pos`, а
+cabinet_retrieval выдавал `no_plan` на 84 шагах).
+
+TakeItBack и Veggies получили профили (`legacy_task`, `noise_owner: planner`), так что
+оба теперь воспроизводимы и через коллекцию. `utils_legacy.py` стал реэкспортом
+`utils.py`: полная копия различалась только отсутствием маршрутизации `IK()` через
+`ik_backend`, а её классы никогда не создавались — `extand_legacy` наследует `extand`,
+который импортирует `robots.fetch.utils`.
+
+Проверка — сравнение с baseline на тех же сидах (CPU, `MS_ASSET_DIR` с RoboCasa):
+same_drawer 8250000 → 1076, depth_recall 7965000 → 2772, cabinet_search5 7847000 → 898,
+season_dish 7700000 → 883, takeitback 400 → 1268, veggie 400 → missed@765,
+my_robocasa 400 → missed@625, water_plants 400 → success@2807,
+cabinet_retrieval 400 → success@547. `pytest tests utils/collection -m "not gpu_sim"`:
+430 passed, 6 skipped (было 421).
+
+Важное следствие: Veggies воспроизводится только в одиночном прогоне. Тот же сид 400
+даёт missed@765 соло и success@2024, когда рядом крутятся ещё две симуляции, — это
+тот же шум параллельного пула, что описан выше для TakeItBack/Veggies. Проверять
+legacy-тройку (takeitback, veggie, my_robocasa) нужно последовательно; остальные
+задачи коллекция и так гоняет параллельно.
