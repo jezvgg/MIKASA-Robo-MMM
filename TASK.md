@@ -605,3 +605,8 @@ cabinet_retrieval 400 → success@547. `pytest tests utils/collection -m "not gp
 тот же шум параллельного пула, что описан выше для TakeItBack/Veggies. Проверять
 legacy-тройку (takeitback, veggie, my_robocasa) нужно последовательно; остальные
 задачи коллекция и так гоняет параллельно.
+
+Полная регрессия ветки: 24 эпизода на четырёх размеченных задачах (same_drawer
+8250000-8250005, depth_recall 7965000-7965005, cabinet_search5 7847000-7847005,
+season_dish 7700000-7700005) дают ВЕРДИКТ И ЧИСЛО ШАГОВ, совпадающие с develop
+поэпизодно, включая единственный провал develop — season_dish 7700002 missed@374.
