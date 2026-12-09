@@ -75,3 +75,79 @@ def exempt_ds_fetch_from_kitchen(agent, robot_uids, *, scope: str = "wheels") ->
                     shape.set_collision_groups(groups)
         return
     raise ValueError(f"unknown scope {scope!r}; use 'wheels' or 'all_links'")
+
+
+def load_pinned_kitchen(
+    task,
+    *,
+    counter_name: str,
+    cabinet_name: str,
+    door_hinge: str,
+    scene_idx,
+    exempt_scope: str = "all_links",
+):
+    """Build the pinned RoboCasa kitchen and resolve its counter, cabinet and door.
+
+    Geometry and initial poses only — `_setup` discards any pose set here. Fixtures are
+    looked up by their full group stem because `get_fixture`'s substring fallback draws
+    RANDOMLY among matches. The door hinge is resolved strictly, one articulation per
+    sub-scene, as ``(articulation, hinge_index_in_qpos)``. The ds_fetch exempt bits are
+    applied here, at the point every kitchen scene applies them (right after `build`,
+    before any fixture lookup).
+
+    Returns ``(counters, cabinets, door)``.
+    """
+    from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
+
+    from utils.robocasa_utils import require_get_fixture
+
+    builder = RoboCasaSceneBuilder(task)
+    task.scene_builder = builder
+    if scene_idx is None:
+        builder.build()
+    else:
+        builder.build([scene_idx] * task.num_envs)
+    exempt_ds_fetch_from_kitchen(task.agent, task.robot_uids, scope=exempt_scope)
+
+    counters = [
+        require_get_fixture(builder, builder.scene_data[i]["fixtures"],
+                            counter_name, scene_idx=scene_idx)
+        for i in range(task.num_envs)
+    ]
+    cabinets = [
+        require_get_fixture(builder, builder.scene_data[i]["fixtures"],
+                            cabinet_name, scene_idx=scene_idx)
+        for i in range(task.num_envs)
+    ]
+
+    matches = [
+        (name, art) for name, art in task.scene.articulations.items()
+        if cabinet_name in name
+    ]
+    assert len(matches) == task.num_envs, (
+        f"expected one {cabinet_name!r} articulation per env, found "
+        f"{[n for n, _ in matches]!r} for num_envs={task.num_envs}. RoboCasa "
+        "builds fixtures per sub-scene; if this ever merges into one batched "
+        "articulation, the per-env door write below needs the batched form."
+    )
+    door = []
+    for _name, art in sorted(matches):
+        names = [j.name for j in art.get_active_joints()]
+        assert door_hinge in names, (_name, names)
+        door.append((art, names.index(door_hinge)))
+    return counters, cabinets, door
+
+
+def yaw_quat(b: int, *, random_yaw: bool = True) -> torch.Tensor:
+    """`(b, 4)` quaternion with only a yaw: random in `[0, 2pi)` or zero.
+
+    The three prop-randomising scenes kept this function byte-identically; DepthRecall
+    needs the deterministic (zero-yaw) variant so its upright test speaks about
+    standing, not about a spin.
+    """
+    import math
+
+    yaw = torch.rand(b) * 2 * math.pi if random_yaw else torch.zeros(b)
+    return torch.stack(
+        [torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b), torch.sin(yaw / 2)], dim=1
+    )

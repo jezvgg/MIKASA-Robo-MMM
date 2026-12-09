@@ -734,14 +734,6 @@ def fail(env, stage: str, **extra):
     return _fail(env, WHO, stage, **extra)
 
 
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
-
-
-def _b(info, key) -> bool:
-    return bool(_np(info[key]).reshape(-1)[0])
-
-
 def side_grasp_pose(task, depth: float, lift: float = 0.0, obj=None):
     """Build side-grasp and pre-grasp poses for the current object pose."""
     obj = task.cup if obj is None else obj
@@ -1799,6 +1791,8 @@ def ready_by_line(env, planner, task, ready, *, drive: float, grasp,
 
 from planners.runner import main as run_main
 from utils.task_registry import spec as task_spec
+from utils.jsonable import to_numpy as _np
+from utils.jsonable import info_flag as _b
 
 
 def main(argv=None):

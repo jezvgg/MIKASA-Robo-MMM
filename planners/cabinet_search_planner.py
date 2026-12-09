@@ -470,14 +470,6 @@ def push_with_fist(task) -> bool:
     return hand == "fist"
 
 
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
-
-
-def _b(info, key) -> bool:
-    return bool(_np(info[key]).reshape(-1)[0])
-
-
 def _i(info, key) -> int:
     return int(_np(info[key]).reshape(-1)[0])
 
@@ -1453,6 +1445,8 @@ def solve(env, seed=None, debug=False, vis=False, blind=False,
 
 from planners.runner import main as run_main
 from utils.task_registry import spec as task_spec
+from utils.jsonable import to_numpy as _np
+from utils.jsonable import info_flag as _b
 
 
 def main(argv=None):

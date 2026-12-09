@@ -48,7 +48,11 @@ from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGrasp, AssistedGraspConfig
 from utils.robocasa_utils import (load_objaverse_actor, objaverse_index, parking_pose,
                                   require_get_fixture, restore_task_tensor)
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import (
+    exempt_ds_fetch_from_kitchen,
+    load_pinned_kitchen,
+    yaw_quat,
+)
 
 #: Everything `get_state_dict` adds beyond sim state. All of it is task MEMORY or a
 #: latch; every entry is rank <= 2 (`flatten_state_dict` ends in `torch.hstack`).
@@ -465,40 +469,14 @@ class DepthRecallV1Task(BaseEnv):
         """Geometry and initial poses only — never `set_pose` (discarded by `_setup`)."""
         super()._load_scene(options)
 
-        self.scene_builder = RoboCasaSceneBuilder(self)
-        if self.scene_idx is None:
-            self.scene_builder.build()
-        else:
-            self.scene_builder.build([self.scene_idx] * self.num_envs)
-        self._fix_ds_fetch_collision_bits()
-
-        self.counters = [
-            require_get_fixture(
-                self.scene_builder, self.scene_builder.scene_data[i]["fixtures"],
-                self.cfg.counter_name, scene_idx=self.scene_idx,
-            )
-            for i in range(self.num_envs)
-        ]
-        self.cabinets = [
-            require_get_fixture(
-                self.scene_builder, self.scene_builder.scene_data[i]["fixtures"],
-                self.cfg.cabinet_name, scene_idx=self.scene_idx,
-            )
-            for i in range(self.num_envs)
-        ]
-
-        # The door articulation, one per sub-scene, resolved once and strictly.
-        matches = [(n, a) for n, a in self.scene.articulations.items()
-                   if self.cfg.cabinet_name in n]
-        assert len(matches) == self.num_envs, (
-            f"expected one {self.cfg.cabinet_name!r} articulation per env, found "
-            f"{[n for n, _ in matches]!r} for num_envs={self.num_envs}"
+        self.counters, self.cabinets, self._door = load_pinned_kitchen(
+            self,
+            counter_name=self.cfg.counter_name,
+            cabinet_name=self.cfg.cabinet_name,
+            door_hinge=self.cfg.door_hinge,
+            scene_idx=self.scene_idx,
+            exempt_scope="wheels",
         )
-        self._door = []
-        for _name, art in sorted(matches):
-            names = [j.name for j in art.get_active_joints()]
-            assert self.cfg.door_hinge in names, (_name, names)
-            self._door.append((art, names.index(self.cfg.door_hinge)))
 
         # The four props, RoboCasa objects at RoboCasa's scale (`PROPS`). Colour is
         # identity and is FIXED per index; the episode ticket permutes which row slot each
@@ -571,10 +549,6 @@ class DepthRecallV1Task(BaseEnv):
         size = np.asarray(cab.size, dtype=np.float64)
         return (float(pos[0]) + self.cfg.row_margin_x,
                 float(pos[0] + size[0] / 2.0) - self.cfg.row_margin_x)
-
-    def _fix_ds_fetch_collision_bits(self):
-        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
-
     # ------------------------------------------------------------- initialize --
 
     def _after_reconfigure(self, options: dict):
@@ -687,11 +661,8 @@ class DepthRecallV1Task(BaseEnv):
             randomize_initial_joints(self, env_idx)
 
     def _yaw_quat(self, b: int) -> torch.Tensor:
-        """Yaw only. The upright test compares the body's +Z against world +Z, which is
-        only a statement about "standing" if the spawn never rolls or pitches."""
-        yaw = torch.zeros(b)
-        return torch.stack([torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b),
-                            torch.sin(yaw / 2)], dim=1)
+        return yaw_quat(b, random_yaw=False)
+
 
     def _restore_robot(self, env_idx: torch.Tensor, row_x: torch.Tensor, jx: torch.Tensor):
         """Rest keyframe, then the task's own start on the open floor south of the row.

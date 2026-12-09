@@ -51,3 +51,13 @@ def to_numpy(value) -> np.ndarray:
 def scalar_bool(value) -> bool:
     """The first element of ``value`` as a bool (env flags are batched size-1)."""
     return bool(to_numpy(value).reshape(-1)[0])
+
+
+def info_flag(info: dict, key: str, idx: int = 0) -> bool:
+    """`info[key][idx]` as a bool — what every planner's `_b` re-implemented."""
+    return bool(to_numpy(info[key]).reshape(-1)[idx])
+
+
+def info_float(info: dict, key: str, idx: int = 0) -> float:
+    """`info[key][idx]` as a float — what every planner's `_f` re-implemented."""
+    return float(to_numpy(info[key]).reshape(-1)[idx])

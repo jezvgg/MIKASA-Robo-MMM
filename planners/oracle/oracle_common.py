@@ -14,15 +14,12 @@ import os
 import numpy as np
 import sapien
 import torch
+from utils.jsonable import to_numpy as _np
 
 # Refinement cap the oracles run the solver with: ~3 s of nudging at the control
 # rate. The solver's own default is 200 (the inherited planners rely on it); an
 # oracle would rather fail a stage inside the horizon than spend 10 s converging.
 ORACLE_MAX_REFINE_STEPS = 60
-
-
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
 
 
 def say(env, who: str, stage: str, **extra) -> None:

@@ -68,6 +68,7 @@ import numpy as np
 from planners import cabinet_retrieval_planner as crp
 import math
 from planners.oracle import oracle_common as common
+from utils.jsonable import to_numpy as _np
 
 WHO = "cabinet_door_bimbo"
 
@@ -477,10 +478,6 @@ by a few millimetres when the leaf turned a little since it was read."""
 
 def say(env, stage: str, **extra) -> None:
     common.say(env, WHO, stage, **extra)
-
-
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
 
 
 def _T(pose) -> np.ndarray:

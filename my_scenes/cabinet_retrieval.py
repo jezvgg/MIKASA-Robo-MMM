@@ -46,7 +46,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, load_pinned_kitchen
 
 #: Keys `get_state_dict` adds beyond the simulator state. One place, so the state
 #: tests and the implementation cannot drift apart.
@@ -237,50 +237,13 @@ class CabinetRetrievalTask(BaseEnv):
         """Geometry and initial poses only — never set_pose (discarded by _setup)."""
         super()._load_scene(options)
 
-        self.scene_builder = RoboCasaSceneBuilder(self)
-        if self.scene_idx is None:
-            self.scene_builder.build()
-        else:
-            self.scene_builder.build([self.scene_idx] * self.num_envs)
-        self._fix_ds_fetch_collision_bits()
-
-        # Fixtures per env: the counter for the place plane, the cabinet for the
-        # spawn half. Exact-stem lookup; get_fixture's substring fallback draws
-        # RANDOMLY among matches, which is why the stems are full group names.
-        self.counters = [
-            require_get_fixture(
-                self.scene_builder, self.scene_builder.scene_data[i]["fixtures"],
-                self.cfg.counter_name, scene_idx=self.scene_idx,
-            )
-            for i in range(self.num_envs)
-        ]
-        self.cabinets = [
-            require_get_fixture(
-                self.scene_builder, self.scene_builder.scene_data[i]["fixtures"],
-                self.cfg.cabinet_name, scene_idx=self.scene_idx,
-            )
-            for i in range(self.num_envs)
-        ]
-
-        # The door articulation, resolved ONCE. This task is the first in the repo
-        # to touch kitchen-articulation qpos, so the resolution is deliberately
-        # strict: every articulation whose name carries the cabinet stem, exactly
-        # one per sub-scene, cached as (articulation, hinge_index_in_qpos).
-        matches = [
-            (name, art) for name, art in self.scene.articulations.items()
-            if self.cfg.cabinet_name in name
-        ]
-        assert len(matches) == self.num_envs, (
-            f"expected one {self.cfg.cabinet_name!r} articulation per env, found "
-            f"{[n for n, _ in matches]!r} for num_envs={self.num_envs}. RoboCasa "
-            "builds fixtures per sub-scene; if this ever merges into one batched "
-            "articulation, the per-env door write below needs the batched form."
+        self.counters, self.cabinets, self._door = load_pinned_kitchen(
+            self,
+            counter_name=self.cfg.counter_name,
+            cabinet_name=self.cfg.cabinet_name,
+            door_hinge=self.cfg.door_hinge,
+            scene_idx=self.scene_idx,
         )
-        self._door = []
-        for _name, art in sorted(matches):
-            names = [j.name for j in art.get_active_joints()]
-            assert self.cfg.door_hinge in names, (_name, names)
-            self._door.append((art, names.index(self.cfg.door_hinge)))
 
         # The cup, on the cabinet's interior floor. Initial pose only; the real
         # per-episode spawn happens in _initialize_episode by mesh bottom.
@@ -319,10 +282,6 @@ class CabinetRetrievalTask(BaseEnv):
         lo = float(pos[0])                      # the cabinet's x centre
         hi = float(pos[0] + size[0] / 2.0)      # its right edge
         return lo + self.cfg.spawn_margin_x, hi - self.cfg.spawn_margin_x
-
-    def _fix_ds_fetch_collision_bits(self):
-        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="all_links")
-
     # ------------------------------------------------------------ initialize --
 
     def _initialize_episode(self, env_idx: torch.Tensor, options: dict):

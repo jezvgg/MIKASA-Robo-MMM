@@ -59,7 +59,7 @@ from utils.mikasa.shake_counter import lean_from_down_deg, step_shakes, step_upr
 from utils.fridge_picture import FridgePictures
 from pathlib import Path
 from transforms3d.euler import euler2quat
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat
 from utils.robocasa_utils import (
     parking_pose,
     counter_frame,
@@ -1205,10 +1205,8 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         )
 
     def _yaw_quat(self, b: int) -> torch.Tensor:
-        yaw = torch.rand(b) * 2 * math.pi
-        return torch.stack(
-            [torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b), torch.sin(yaw / 2)], dim=1
-        )
+        return yaw_quat(b)
+
 
     def _restore_robot(self, env_idx: torch.Tensor):
         """The rest keyframe and the task's start pose at the station dock, for every robot.

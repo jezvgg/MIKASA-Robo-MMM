@@ -553,18 +553,6 @@ REFILL_EXTRA_STEPS = 60
 POUR_EXTRA_STEPS = 25
 
 
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
-
-
-def _f(info: dict, key: str, idx: int = 0) -> float:
-    return float(_np(info[key]).reshape(-1)[idx])
-
-
-def _b(info: dict, key: str, idx: int = 0) -> bool:
-    return bool(_np(info[key]).reshape(-1)[idx])
-
-
 def say(env, stage: str, **extra) -> None:
     """`oracle_common.say` tagged `[water_plants_planner]`, with the step count first.
 
@@ -2296,6 +2284,9 @@ def solve(env, seed=None, debug=False, vis=False, blind=False, *,
 
 from planners.runner import main as run_main
 from utils.task_registry import spec as task_spec
+from utils.jsonable import to_numpy as _np
+from utils.jsonable import info_flag as _b
+from utils.jsonable import info_float as _f
 
 
 def main(argv=None):

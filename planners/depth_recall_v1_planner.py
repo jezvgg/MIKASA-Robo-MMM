@@ -363,14 +363,6 @@ def say(env, stage: str, **extra):
 
 
 
-def _np(x) -> np.ndarray:
-    return x.detach().cpu().numpy() if hasattr(x, "detach") else np.asarray(x)
-
-
-def _b(info, key: str) -> bool:
-    return bool(_np(info[key]).reshape(-1)[0])
-
-
 def roll_rank(task):
     """An IK ranking that puts the least ROLL travel first, `goal_order` as the tiebreak.
 
@@ -1344,6 +1336,8 @@ def _solve(env, seed, debug, vis, noise_seed, noise_m, planner_factory,
 
 from planners.runner import main as run_main
 from utils.task_registry import spec as task_spec
+from utils.jsonable import to_numpy as _np
+from utils.jsonable import info_flag as _b
 
 
 def main(argv=None):

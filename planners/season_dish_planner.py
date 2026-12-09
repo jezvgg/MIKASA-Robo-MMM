@@ -1473,10 +1473,6 @@ LIFT_ABOVE_GRASP = 0.15
 GRASP_BELOW_TOP = 0.03
 
 
-def _np(x):
-    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
-
-
 def say(env, stage: str, **extra) -> None:
     """`oracle_common.say` tagged with this oracle's name."""
     common.say(env, WHO, stage, **extra)
@@ -1970,6 +1966,7 @@ def _solve(
 
 from planners.runner import main as run_main
 from utils.task_registry import spec as task_spec
+from utils.jsonable import to_numpy as _np
 
 
 def main(argv=None):

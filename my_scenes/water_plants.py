@@ -146,7 +146,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat
 
 # Where an unoccupied site's plant is parked. MIKASA-Robo's constant
 # (memory_envs/chain_rule_transfer.py:47) and idiom (remember_color.py:203), reached
@@ -1877,10 +1877,8 @@ class WaterPlantsTask(BaseEnv):
             self.articulation_home[env_idx] = self._articulation_qpos()[env_idx]
 
     def _yaw_quat(self, b: int) -> torch.Tensor:
-        yaw = torch.rand(b) * 2 * math.pi
-        return torch.stack(
-            [torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b), torch.sin(yaw / 2)], dim=1
-        )
+        return yaw_quat(b)
+
 
     def _restore_robot(self, env_idx: torch.Tensor):
         """The rest keyframe, for every robot uid.
