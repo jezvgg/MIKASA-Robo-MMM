@@ -33,3 +33,45 @@ def subtract_rect(regions, blocker):
         if iy1 < y1:
             out.append(np.asarray([ix0, ix1, iy1, y1], dtype=np.float64))
     return out
+
+
+def exempt_ds_fetch_from_kitchen(agent, robot_uids, *, scope: str = "wheels") -> None:
+    """Apply RoboCasa's Fetch kitchen ignore bits to the project's ds_fetch robot.
+
+    `scene_builder.py` matches the uid ``"fetch"``; scenes register ``ds_fetch``, so
+    without this the wheels collide with every kitchen fixture. Two scopes exist
+    because two families of scenes were tuned separately:
+
+    ``wheels`` (CabinetSearch5, DepthRecall, SameDrawer, SeasonDish): bits 25-30 on
+    the wheel links and bit 31 on the base. Arm, head and finger filters are left
+    alone; ignoring the kitchen from every link lets the arm pass through counters.
+
+    ``all_links`` (CabinetRetrieval, WaterPlants): bits 25-29 on every collision
+    shape of every link.
+
+    Args:
+        agent: the env's Fetch agent (``self.agent``); a no-op while it is None.
+        robot_uids: ``env.robot_uids``; anything but ``ds_fetch`` is left untouched.
+        scope: ``"wheels"`` or ``"all_links"``.
+
+    Example:
+        >>> exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids)
+    """
+    if robot_uids != "ds_fetch" or agent is None:
+        return
+    if scope == "wheels":
+        for link in (agent.l_wheel_link, agent.r_wheel_link):
+            for bit in range(25, 31):
+                link.set_collision_group_bit(group=2, bit_idx=bit, bit=1)
+        agent.base_link.set_collision_group_bit(group=2, bit_idx=31, bit=1)
+        return
+    if scope == "all_links":
+        for link in agent.robot.links:
+            for body in link._bodies:
+                for shape in body.get_collision_shapes():
+                    groups = shape.get_collision_groups()
+                    for bit in range(25, 30):
+                        groups[2] |= 1 << bit
+                    shape.set_collision_groups(groups)
+        return
+    raise ValueError(f"unknown scope {scope!r}; use 'wheels' or 'all_links'")

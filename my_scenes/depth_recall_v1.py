@@ -48,6 +48,7 @@ from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGrasp, AssistedGraspConfig
 from utils.robocasa_utils import (load_objaverse_actor, objaverse_index, parking_pose,
                                   require_get_fixture, restore_task_tensor)
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 
 #: Everything `get_state_dict` adds beyond sim state. All of it is task MEMORY or a
 #: latch; every entry is rank <= 2 (`flatten_state_dict` ends in `torch.hstack`).
@@ -123,6 +124,7 @@ SCENE_CONTACT_OFFSET = 0.005
 
 
 @dataclass(frozen=True)
+
 class PropSpec:
     """One prop: which RoboCasa object it is, how it is coloured, what it measures.
 
@@ -571,13 +573,7 @@ class DepthRecallV1Task(BaseEnv):
                 float(pos[0] + size[0] / 2.0) - self.cfg.row_margin_x)
 
     def _fix_ds_fetch_collision_bits(self):
-        """RoboCasa wheel/base exclusions; preserve arm, head and finger contacts."""
-        if self.robot_uids != "ds_fetch" or self.agent is None:
-            return
-        for link in (self.agent.l_wheel_link, self.agent.r_wheel_link):
-            for bit in range(25, 31):
-                link.set_collision_group_bit(group=2, bit_idx=bit, bit=1)
-        self.agent.base_link.set_collision_group_bit(group=2, bit_idx=31, bit=1)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
 
     # ------------------------------------------------------------- initialize --
 

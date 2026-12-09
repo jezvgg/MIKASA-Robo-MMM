@@ -39,6 +39,7 @@ from utils.mikasa.assisted_grasp import AssistedGraspTask
 from utils.robocasa_utils import (require_get_fixture, restore_task_tensor, parking_pose,
                                   load_objaverse_actor, objaverse_mjcf)
 from pathlib import Path
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 
 #: Keys `get_state_dict` adds beyond the simulator state — every one is task
 #: MEMORY or the ticket. One place, so the state tests and `SearchLatches`
@@ -201,6 +202,7 @@ one."""
 
 
 @dataclass(frozen=True)
+
 class Compartment:
     """One searchable unit: a cabinet stem and the hinges that open into it.
 
@@ -1635,19 +1637,7 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
         )
 
     def _fix_ds_fetch_collision_bits(self):
-        """Apply RoboCasa's Fetch wheel/base exclusions to its ds_fetch subclass.
-
-        RoboCasaSceneBuilder only recognizes the uid "fetch". Preserve the
-        reference robot's arm/head/finger and self-collision filters; adding
-        kitchen ignore bits to every link makes those links pass through
-        counters, walls and some cabinets.
-        """
-        if self.robot_uids != "ds_fetch" or self.agent is None:
-            return
-        for link in (self.agent.l_wheel_link, self.agent.r_wheel_link):
-            for bit in range(25, 31):
-                link.set_collision_group_bit(group=2, bit_idx=bit, bit=1)
-        self.agent.base_link.set_collision_group_bit(group=2, bit_idx=31, bit=1)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
 
     # ------------------------------------------------------------ initialize --
 

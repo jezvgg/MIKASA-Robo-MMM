@@ -146,6 +146,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 
 # Where an unoccupied site's plant is parked. MIKASA-Robo's constant
 # (memory_envs/chain_rule_transfer.py:47) and idiom (remember_color.py:203), reached
@@ -231,6 +232,7 @@ TASK_STATE_KEYS = (
 
 
 @dataclass
+
 class WaterPlantsConfig:
     """Every threshold the task uses, named once, so a failed run can say which missed.
 
@@ -1596,16 +1598,7 @@ class WaterPlantsTask(BaseEnv):
             )
 
     def _fix_ds_fetch_collision_bits(self):
-        """Restore the wheel/base exemption scene_builder.py:490 skips for our uid."""
-        if self.robot_uids == "fetch" or self.agent is None:
-            return
-        for link in self.agent.robot.links:
-            for body in link._bodies:
-                for shape in body.get_collision_shapes():
-                    groups = shape.get_collision_groups()
-                    for bit in range(25, 30):
-                        groups[2] |= 1 << bit
-                    shape.set_collision_groups(groups)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="all_links")
 
     # ------------------------------------------------------------- initialize --
 

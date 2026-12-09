@@ -59,6 +59,7 @@ from utils.mikasa.shake_counter import lean_from_down_deg, step_shakes, step_upr
 from utils.fridge_picture import FridgePictures
 from pathlib import Path
 from transforms3d.euler import euler2quat
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 from utils.robocasa_utils import (
     parking_pose,
     counter_frame,
@@ -867,13 +868,7 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         )
 
     def _fix_ds_fetch_collision_bits(self):
-        """Apply RoboCasa's wheel/base exclusions, preserving arm/finger contact."""
-        if self.robot_uids != "ds_fetch" or self.agent is None:
-            return
-        for link in (self.agent.l_wheel_link, self.agent.r_wheel_link):
-            for bit in range(25, 31):
-                link.set_collision_group_bit(group=2, bit_idx=bit, bit=1)
-        self.agent.base_link.set_collision_group_bit(group=2, bit_idx=31, bit=1)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
 
     def _assisted_grasp_objects(self):
         """The two condiments are picked up; the bowl stays where it is."""

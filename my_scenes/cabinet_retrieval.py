@@ -46,6 +46,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 
 #: Keys `get_state_dict` adds beyond the simulator state. One place, so the state
 #: tests and the implementation cannot drift apart.
@@ -59,6 +60,7 @@ INSTRUCTIONS = (
 
 
 @dataclass
+
 class CabinetRetrievalConfig:
     """Every threshold named; magic numbers in evaluate() are how failures go mute."""
 
@@ -319,16 +321,7 @@ class CabinetRetrievalTask(BaseEnv):
         return lo + self.cfg.spawn_margin_x, hi - self.cfg.spawn_margin_x
 
     def _fix_ds_fetch_collision_bits(self):
-        """Restore the wheel/base exemption scene_builder.py:490 skips for our uid."""
-        if self.robot_uids == "fetch" or self.agent is None:
-            return
-        for link in self.agent.robot.links:
-            for body in link._bodies:
-                for shape in body.get_collision_shapes():
-                    groups = shape.get_collision_groups()
-                    for bit in range(25, 30):
-                        groups[2] |= 1 << bit
-                    shape.set_collision_groups(groups)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="all_links")
 
     # ------------------------------------------------------------ initialize --
 

@@ -45,6 +45,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
+from utils.scene_utils import exempt_ds_fetch_from_kitchen
 
 #: The drawer column this task plays on, and the load-bearing reason it is ONE column:
 #: the four drawers share a dock to the millimetre (`robocasa_utils.dedup_docks`), so
@@ -69,6 +70,7 @@ INSTRUCTIONS = (
 
 
 @dataclass
+
 class SameDrawerConfig:
     horizon: int = int(os.environ.get("MIKASA_SAME_DRAWER_HORIZON", "1600"))
     """80 seconds at 20 Hz. Development seeds 1000-1005 on master DSFetch
@@ -355,12 +357,7 @@ class SameDrawerTask(AssistedGraspTask, BaseEnv):
                 shape.set_physical_material(grippy)
 
     def _fix_ds_fetch_collision_bits(self):
-        if self.robot_uids != "ds_fetch" or self.agent is None:
-            return
-        for link in (self.agent.l_wheel_link, self.agent.r_wheel_link):
-            for bit in range(25, 31):
-                link.set_collision_group_bit(group=2, bit_idx=bit, bit=1)
-        self.agent.base_link.set_collision_group_bit(group=2, bit_idx=31, bit=1)
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
 
     # ---------------------------------------------------------------- buffers --
 
