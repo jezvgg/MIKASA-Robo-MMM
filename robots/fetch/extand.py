@@ -718,13 +718,24 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
 
     @staticmethod
     def _delta_step(ctrl) -> np.ndarray:
-        """The per-step increment one unit of a normalized delta action commands."""
+        """The per-step increment one unit of a delta action commands.
+
+        Two conventions exist in the 13D contract. Normalized
+        (``normalize_action=True``) maps one unit to ``upper``. Raw
+        (``normalize_action=False``) means the action *is* the radian/metre delta and
+        the controller clips it to ``[lower, upper]`` — and ``ds_fetch`` forces raw
+        for ``pd_joint_delta_pos``, the recorded dataset format. Assuming normalized
+        raised ``AssertionError`` on that controller and made the legacy planners
+        unrunnable on develop (``MyRoboCasa-v1``, seed 400).
+        """
         cfg = ctrl.config
+        n = len(cfg.joint_names)
+        if not getattr(cfg, "normalize_action", True):
+            return np.ones(n)
         lo = np.asarray(cfg.lower, dtype=np.float64).reshape(-1)
         hi = np.asarray(cfg.upper, dtype=np.float64).reshape(-1)
-        assert getattr(cfg, "use_delta", False) and getattr(cfg, "normalize_action", True), cfg
+        assert getattr(cfg, "use_delta", False), cfg
         assert np.allclose(lo, -hi), (lo, hi)
-        n = len(ctrl.config.joint_names)
         return np.broadcast_to(hi, (n,)) if hi.shape[0] != n else hi
 
     def _compose(self, arm_target, body_target, base_action):

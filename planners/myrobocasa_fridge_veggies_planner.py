@@ -1,12 +1,8 @@
 """Canonical staged vegetable planner: sequential waypoints 2–17, fail-fast."""
 
-import argparse
 import os
 from contextlib import contextmanager
-from datetime import datetime
-from pathlib import Path
 
-import gymnasium as gym
 import numpy as np
 import sapien
 import torch
@@ -14,7 +10,6 @@ import torch
 import my_scenes  # noqa: F401 — register the benchmark environment
 from robots.fetch.actions import base_cmd as _base_cmd
 from robots.fetch.extand_legacy import FetchMotionPlanningSapienSolver
-from utils.logging_utils import PlannerLogger, StreamingVideoRecorder, capture_stdout
 from utils.planners_utils import lower_torso_smooth
 from utils.tray_episode_checkers import TrayEpisodeCheckers
 
@@ -1447,55 +1442,13 @@ def _planning_episode(env, seed, debug=False):
     return _finish_placement(env, planner, target_veg)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Veggie planner waypoints 2 through 17")
-    parser.add_argument("--seed", type=int, default=3)
-    parser.add_argument("--log-dir", type=Path, default=Path("logs"))
-    parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--assisted-grasp", action="store_true",
-                        help="Enable CPU-only contact-gated PhysX grasp assistance")
-    args = parser.parse_args()
 
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(args.seed)
-    import mplib.pymp as mplib_pymp
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
 
-    mplib_pymp.set_global_seed(args.seed)
 
-    run_dir = args.log_dir / (
-        f"veggies_wp02-17_seed{args.seed}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    )
-    run_dir.mkdir(parents=True, exist_ok=True)
-    env = gym.make(
-        "MyRoboCasa_FridgeVeggies-v1",
-        assisted_grasp=args.assisted_grasp,
-        num_envs=1,
-        render_mode="rgb_array",
-        obs_mode="rgb",
-        robot_uids="ds_fetch",
-        control_mode="pd_joint_pos",
-        sim_config=dict(
-            scene_config=dict(cpu_workers=1, enable_enhanced_determinism=True)
-        ),
-    )
-    env = StreamingVideoRecorder(env, output_dir=str(run_dir), video_fps=30)
-    env = PlannerLogger(
-        env,
-        log_dir=str(run_dir),
-        name=f"veggies_wp02-17_seed{args.seed}",
-        log_freq=1,
-        run_dir=str(run_dir),
-    )
-    try:
-        env.action_space.seed(args.seed)
-        with capture_stdout(env.dir / "console.log"):
-            success = planning(env, args.seed, debug=args.debug)
-    finally:
-        env.close()
-    print(f"Waypoints 2-17 logs/video: {run_dir.resolve()}")
-    return 0 if success else 1
+def main(argv=None):
+    return run_main(task_spec("planners.myrobocasa_fridge_veggies_planner"), planning, argv)
 
 
 if __name__ == "__main__":

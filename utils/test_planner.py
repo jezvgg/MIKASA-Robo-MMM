@@ -381,19 +381,43 @@ def accepts_scene_idx(env_id: str) -> bool:
     return "scene_idx" in inspect.signature(spec.cls.__init__).parameters
 
 
+DEFAULT_SCENE = "MyRoboCasa-v1"
+DEFAULT_PLANNER = "cabinet_retrieval_planner"
+
+
+def _task_spec(name):
+    """The registry's spec for a task key, or None when the registry has no such task."""
+    if not name:
+        return None
+    from utils.task_registry import TASKS
+
+    return TASKS.get(name)
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--scene", "-s", default="MyRoboCasa-v1")
+    p.add_argument(
+        "--task",
+        default=None,
+        choices=None,
+        help="take scene, planner, scene_idx, control mode, sim backend and "
+        "assisted grasp from utils/task_registry.py instead of naming them; any "
+        "flag given on the command line still wins. `--list-tasks` prints the keys",
+    )
+    p.add_argument("--scene", "-s", default=None,
+                   help=f"env id (default for no --task: {DEFAULT_SCENE})")
     p.add_argument("--assisted-grasp", action="store_true",
-                   help="Enable CPU-only contact-gated PhysX grasp assistance")
+                   help="Enable CPU-only contact-gated PhysX grasp assistance (a registry "
+                        "task whose env expects it turns it on by itself)")
     p.add_argument(
         "--planner",
         "-p",
-        default="cabinet_retrieval_planner",
+        default=None,
         help="module under planners — e.g. myrobocasa_planner, "
         "season_dish_planner, station_checklist_planner, burner_planner. Any "
-        "module exporting `planning` or `solve` works; there is no registry to "
-        "add a new one to (see planner_module_name)",
+        f"module exporting `planning` or `solve` works (default: {DEFAULT_PLANNER}); "
+        "`--task` names the registry's own entrypoint, and "
+        "`python -m planners.<module>` is that planner's shared command line",
     )
     p.add_argument("-n", "--num-episodes", type=int, default=100)
     p.add_argument("--start-seed", type=int, default=100)
@@ -499,7 +523,33 @@ def parse_args(argv=None):
         default=10,
         help="sim steps between trajectory rows, with --log-dir (default: 10)",
     )
-    return p.parse_args(argv)
+    p.add_argument("--list-tasks", action="store_true",
+                   help="print the registry's task keys and exit")
+
+    from utils.task_registry import TASKS
+
+    p._option_string_actions["--task"].choices = tuple(TASKS)
+    args = p.parse_args(argv)
+    if args.list_tasks:
+        for key, spec in TASKS.items():
+            print(f"{key:18s} {spec.env_id:32s} {spec.planner_module}")
+        raise SystemExit(0)
+    spec = _task_spec(args.task)
+    if spec is not None:
+        args.scene = args.scene or spec.env_id
+        args.planner = args.planner or spec.planner_module
+        if args.scene_idx is None:
+            args.scene_idx = spec.scene_idx
+        if spec.control_mode:
+            args.control_mode = spec.control_mode
+        if spec.sim_backend and args.sim_backend is None:
+            args.sim_backend = spec.sim_backend
+        if spec.assisted_grasp:
+            args.assisted_grasp = True
+    else:
+        args.scene = args.scene or DEFAULT_SCENE
+        args.planner = args.planner or DEFAULT_PLANNER
+    return args
 
 
 @dataclass

@@ -1448,3 +1448,16 @@ def solve(env, seed=None, debug=False, vis=False, blind=False,
     # Every compartment opened and closed without a find: the env disagrees
     # with the ticket's own construction (the cube is in one of them) — book
     # it by state, say so.
+
+
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.cabinet_search_planner"), solve, argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

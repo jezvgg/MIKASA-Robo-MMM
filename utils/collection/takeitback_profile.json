@@ -1,0 +1,86 @@
+{
+  "profile_version": 1,
+  "env_id": "MyRoboCasa_TakeItBack-v1",
+  "task_variant": "legacy_inherited",
+  "robot_reference": {
+    "repository": "https://github.com/jezvgg/MIKASA-Robo-MMM",
+    "commit": "4c5c8b3de941565ee2d57b153a10254fe64c2849",
+    "class": "DSFetch",
+    "uid": "ds_fetch"
+  },
+  "env_kwargs": {
+    "robot_uids": "ds_fetch",
+    "control_mode": "pd_joint_pos",
+    "num_envs": 1,
+    "sim_backend": "cpu",
+    "render_backend": "sapien_cuda",
+    "sim_config": {
+      "control_freq": 20,
+      "sim_freq": 100,
+      "scene_config": {
+        "cpu_workers": 1,
+        "enable_enhanced_determinism": true
+      }
+    },
+    "assisted_grasp": true,
+    "assisted_grasp_hand_collides": false
+  },
+  "task": {},
+  "data": {
+    "control_hz": 20,
+    "policy_hz": 10,
+    "action_repeat": 2,
+    "action_dim": 13,
+    "proprio_dim": 12,
+    "debug_global_state_dim": 3,
+    "lerobot_format": "v3.0",
+    "rgb_only": true,
+    "max_instruction_tokens": 100,
+    "source_action_repeat": 2
+  },
+  "cameras": {
+    "left_base_camera_link": {
+      "width": 256,
+      "height": 256,
+      "fov": 1.5
+    },
+    "fetch_hand": {
+      "width": 128,
+      "height": 128,
+      "fov": 2.0
+    },
+    "right_base_camera_link": {
+      "width": 256,
+      "height": 256,
+      "fov": 1.5
+    }
+  },
+  "validation": {
+    "status": "not_collected",
+    "successful_unique_seeds": 0,
+    "exclude_all_training_attempts": true,
+    "exclude_development_seeds": true,
+    "replace_after_policy_failure": false
+  },
+  "runtime_packages": {
+    "mani_skill": "3.0.0b22",
+    "sapien": "3.0.3",
+    "mplib": "0.2.1",
+    "numpy": "1.26.4",
+    "torch": "2.14.0",
+    "gymnasium": "0.29.1",
+    "h5py": "3.16.0"
+  },
+  "planner": {
+    "module": "planners.myrobocasa_takeit_planner",
+    "noise_owner": "planner",
+    "waypoint_noise_m": 0.05,
+    "action_noise": 0.001,
+    "noise_hold": 10,
+    "seeding": "seed_everything(seed) inside planning(); no profile offsets",
+    "motion_parameters": {}
+  },
+  "assisted_grasp": "Profile 21 = profile 20 with assisted_grasp=True in env_kwargs (owner 2026-10-17: training and evaluation use the assisted-grasp environment only). OmniGibson's rule in utils/mikasa/assisted_grasp.py: the apple is welded rigidly and a drawer handle is held by a spherical joint while >=2 fingers touch it with the object between the pads and the gripper is closing; released when the gripper opens. Every env of the collection (oracle, native and held-action replays, RGB render) is built from these kwargs.",
+  "one_branch_2026_10_26": "Reproduction on train/vla (owner 2026-10-26, \u00ab\u041c\u043e\u0436\u043d\u043e \u0436\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u043f\u0440\u043e\u043a\u0441\u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043a \u0437\u0430\u0434\u0430\u0447\u0435 cabinetsearch\u00bb): assisted_grasp_hand_collides false is the direct hand -> object drive this dataset was recorded with (utils/mikasa/assisted_grasp.py; the default of every AssistedGraspTask but CabinetSearch).",
+  "legacy_task": "Cup to the tray and back; the planner owns its own waypoint and execution noise. Registered profile since 2026-12-09 so that the task's planner command line and collection_episode build the same env; there is no pinned task config or dataset contract yet (utils/collection/profile.py:task_config refuses a legacy scene instead of inventing one)."
+}

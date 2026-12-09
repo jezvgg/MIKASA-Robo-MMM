@@ -134,17 +134,12 @@ exceptions; do not decide success; do not call `env.evaluate()` — read `info`.
 
 from __future__ import annotations
 
-import argparse
 import math
-import sys
 
-import gymnasium as gym
 import os
 import numpy as np
 import my_scenes  # noqa: F401  (registers benchmark environments)
 import sapien
-
-from mani_skill.utils.wrappers import RecordEpisode
 
 from planners.oracle import oracle_common as common
 from planners.oracle import oracle_water_plants as water_oracle
@@ -2298,75 +2293,14 @@ def solve(env, seed=None, debug=False, vis=False, blind=False, *,
     return res
 
 
-def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--seed", type=int, default=11)
-    p.add_argument("--scene-idx", type=int, default=0)
-    p.add_argument("--output-dir", default="videos/water_plants")
-    p.add_argument("--render-mode", default="rgb_array")
-    p.add_argument("--render-width", type=int, default=512)
-    p.add_argument("--render-height", type=int, default=512)
-    p.add_argument("--max-steps-per-video", type=int, default=None)
-    p.add_argument("--max-episode-steps", type=int, default=None,
-                   help="override the task horizon; for calibration only (Task 7 measures it)")
-    p.add_argument("--no-video", action="store_true")
-    p.add_argument("--no-trajectory", action="store_true")
-    p.add_argument("--debug", action="store_true")
-    p.add_argument("--histogram", type=int, default=None, metavar="N",
-                   help="print the blind draw histogram over N seeds and exit (no simulator)")
-    p.add_argument(
-        "--blind",
-        action="store_true",
-        help="memory-free control: draw the next plant uniformly, WITH replacement",
-    )
-    return p.parse_args(argv)
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
 
 
 def main(argv=None):
-    args = parse_args(argv)
-    if args.histogram is not None:
-        print_blind_histogram(args.histogram)
-        return 0
-
-    kwargs = dict(
-        num_envs=1,
-        render_mode=None if args.no_video else args.render_mode,
-        obs_mode="state" if args.no_video else None,
-        robot_uids="ds_fetch",
-        control_mode="pd_joint_pos",
-        scene_idx=args.scene_idx,
-        human_render_camera_configs=dict(width=args.render_width, height=args.render_height),
-    )
-    if args.max_episode_steps is not None:
-        kwargs["max_episode_steps"] = args.max_episode_steps
-    env = gym.make("MikasaWaterPlants-v0", **kwargs)
-    env = RecordEpisode(
-        env,
-        output_dir=args.output_dir,
-        save_video=not args.no_video,
-        save_trajectory=not args.no_trajectory,
-        video_fps=30,
-        save_on_reset=True,
-        max_steps_per_video=args.max_steps_per_video,
-    )
-
-    res = solve(env, seed=args.seed, debug=args.debug, vis=False, blind=args.blind)
-    if res == -1:
-        print("failed_motion_plan")
-    else:
-        info = res[-1]
-        print(
-            "success:", _b(info, "success"),
-            "| watered:", int(_f(info, "watered_count")),
-            "| omissions:", int(_f(info, "omission_count")),
-            "| doubles:", int(_f(info, "double_water_count")),
-            "| distinct_before_repeat:", int(_f(info, "distinct_before_repeat")),
-            "| first_decision_ok:", _b(info, "first_decision_ok"),
-            "| budget_left:", int(_f(info, "budget_left")),
-        )
-    env.close()
-    return res
+    return run_main(task_spec("planners.water_plants_planner"), solve, argv)
 
 
 if __name__ == "__main__":
-    sys.exit(0 if main() != -1 else 1)
+    raise SystemExit(main())

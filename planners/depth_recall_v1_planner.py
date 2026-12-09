@@ -1339,3 +1339,16 @@ def _solve(env, seed, debug, vis, noise_seed, noise_m, planner_factory,
         tilt_max=round(float(_np(info["tilt_max_deg"]).reshape(-1)[0]), 1),
         steps=int(getattr(planner, "elapsed_steps", -1)))
     return res
+
+
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.depth_recall_v1_planner"), solve, argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

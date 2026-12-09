@@ -5,21 +5,16 @@ that same episode, regrasping the cup and returning it to saved initial cup_pos.
 WP19S can skip the return base route only with a checked arm-only path.
 """
 
-import argparse
 import os
-import random
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-import gymnasium as gym
 import mplib
 import numpy as np
 import sapien
 import torch
 from mani_skill.agents.robots import Fetch
-from mani_skill.utils.wrappers import RecordEpisode
 
 from my_scenes.my_robocasa_takeitback import MyRoboCasaSceneTakeItBack
 from planners.oracle.oracle_takeitback import _tcp_to
@@ -31,10 +26,9 @@ from robots.fetch.extand_legacy import (
 )
 from robots.fetch.utils_legacy import attach_object
 from robots.fetch.forward_rrt import plan_forward_rrt
-from utils.logging_utils import PlannerLogger, StreamingVideoRecorder, capture_stdout
 from utils.planners_utils import lower_torso_smooth
 from utils.tray_episode_checkers import TrayEpisodeCheckers
-from utils.trajectory_metadata import patch_trajectory_metadata, resolve_sim_backend
+from utils.trajectory_metadata import patch_trajectory_metadata
 
 
 SETTLE_STEPS = 4
@@ -148,26 +142,6 @@ def _ramp_arm(planner, agent: Fetch, target_arm, steps=READY_ARM_RAMP_STEPS) -> 
             break
     arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
     return float(np.max(np.abs(arm - target_arm)))
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Waypoint 0-16 planner for MyRoboCasa_TakeItBack-v1"
-    )
-    parser.add_argument("--seed", type=int, default=3)
-    parser.add_argument(
-        "--render-mode",
-        choices=["rgb_array", "human", "sensors"],
-        default="rgb_array",
-    )
-    parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--info", action="store_true")
-    parser.add_argument("--log-dir", default="logs")
-    parser.add_argument("--log-freq", type=int, default=10)
-    parser.add_argument("--no-video", action="store_true")
-    parser.add_argument("--assisted-grasp", action="store_true",
-                        help="Enable CPU-only contact-gated PhysX grasp assistance")
-    return parser.parse_args()
 
 
 def _align_gripper_switch(planner, task) -> None:
@@ -2270,64 +2244,14 @@ def _planning_episode(
     return _finish_waypoints_15_16(env, planner, task, agent, body)
 
 
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.myrobocasa_takeit_planner"), planning, argv)
+
+
 if __name__ == "__main__":
-    args = parse_args()
-    seed = args.seed
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-    from mplib.pymp import set_global_seed
-
-    set_global_seed(seed)
-    run_id = f"takeit_wp16_seed{seed}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    run_dir = Path(args.log_dir) / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    env = gym.make(
-        "MyRoboCasa_TakeItBack-v1",
-        assisted_grasp=args.assisted_grasp,
-        num_envs=1,
-        render_mode=None if args.no_video else args.render_mode,
-        obs_mode="state" if args.no_video else "rgb",
-        robot_uids="ds_fetch",
-        control_mode="pd_joint_pos",
-        sim_config=dict(scene_config=dict(cpu_workers=1, enable_enhanced_determinism=True)),
-    )
-    resolved_sim_backend = resolve_sim_backend(env)
-    if not args.no_video:
-        env = StreamingVideoRecorder(env, output_dir=str(run_dir), video_fps=30)
-    env = RecordEpisode(
-        env,
-        output_dir=str(run_dir),
-        trajectory_name="trajectory",
-        save_trajectory=True,
-        save_video=False,
-        source_type="motionplanning",
-        source_desc="TakeIt tray waypoint 16 complete",
-    )
-    env = PlannerLogger(
-        env,
-        log_dir=run_dir,
-        name=f"takeit_wp16_seed{seed}",
-        log_freq=args.log_freq,
-        run_dir=run_dir,
-    )
-    env.action_space.seed(seed)
-
-    waypoint_success = False
-    try:
-        with capture_stdout(env.dir / "console.log"):
-            waypoint_success = planning(
-                env,
-                seed,
-                debug=args.debug,
-                info=args.info,
-            )
-    finally:
-        env.close()
-    _repair_trajectory_metadata(run_dir, resolved_sim_backend, seed)
-    print(f"[INFO] waypoint_16_success={waypoint_success}")
-    if not args.no_video:
-        print(f"[INFO] Video recording saved in '{run_dir}/'")
+    raise SystemExit(main())

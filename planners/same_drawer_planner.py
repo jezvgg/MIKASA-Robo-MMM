@@ -16,12 +16,9 @@ without touching physical joint limits or measured roll history.
 """
 from __future__ import annotations
 
-import argparse
 from contextlib import contextmanager
 import math
-import os
 
-import gymnasium as gym
 import mplib
 from mplib.pymp.collision_detection import AllowedCollision, fcl
 import numpy as np
@@ -974,30 +971,14 @@ def solve(env, seed=None, debug=False, vis=False, blind=False, *,
                           cfg.hold_steps + 10, result)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seed", type=int, default=1000)
-    parser.add_argument("--blind", action="store_true")
-    parser.add_argument("--curobo", action="store_true", help="propose IK goals from cuRobo instead of the mplib default (robots/fetch/IK_BACKENDS.md; needs MIKASA_CUROBO_SOCKET or MIKASA_CUROBO_PY)")
-    parser.add_argument("--assisted-grasp", action=argparse.BooleanOptionalAction, default=True, help="weld the picked object to the hand by OmniGibson's rule (utils/mikasa/assisted_grasp.py; changes the physics)")
-    args = parser.parse_args()
-    if args.curobo:
-        os.environ["MIKASA_IK_BACKEND"] = "curobo"
-    env = gym.make("MikasaSameDrawer-v0", scene_idx=0, sim_backend="cpu",
-                   obs_mode="state", control_mode="pd_joint_pos",
-                   sim_config={"control_freq":20, "sim_freq":100},
-                   assisted_grasp=args.assisted_grasp)
-    try:
-        result = solve(env, args.seed, blind=args.blind)
-        print("RESULT", result if isinstance(result, int) else result[-1])
-        ag = env.unwrapped._ag
-        if ag is not None:
-            kinds = [k for _, k, _ in ag.events]
-            print(f"assisted_grasp establish={kinds.count('establish')} "
-                  f"release={kinds.count('release')} events={ag.events}")
-    finally:
-        env.close()
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.same_drawer_planner"), solve, argv)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

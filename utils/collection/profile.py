@@ -15,16 +15,15 @@ from .contract import ACTION_NAMES, CAMERAS, read_json
 
 REPO = Path(__file__).resolve().parents[2]
 PROFILE = Path(__file__).with_name("cabinet_search5_profile.json")
-# This registry is the currently executable profile set, not the six-dataset inventory.
-# The cabinet search is the five-compartment task only: the four-compartment profile 16 and
-# its dataset (`cabinetsearch-ag-1000ep`) are superseded (owner, 2026-10-25 and 2026-10-30).
-# The folder-to-planner dataset scope lives in contract.DATASET_TASK_PLANNERS.
-TASKS = {
-    "same_drawer": ("MikasaSameDrawer-v0", "my_scenes.same_drawer", "SameDrawerTask"),
-    "cabinet_search5": ("MikasaCabinetSearch5-v0", "my_scenes.cabinet_search", "CabinetSearch5Task"),
-    "season_dish": ("MikasaSeasonDish-v0", "my_scenes.season_dish", "SeasonDishTask"),
-    "depth_recall": ("MikasaDepthRecall-v1", "my_scenes.depth_recall_v1", "DepthRecallV1Task"),
-}
+# The executable profile set is derived from the one task registry
+# (utils/task_registry.py): a task is here exactly when it has a profile file.
+# This is not the six-dataset inventory — the folder-to-planner dataset scope
+# lives in contract.DATASET_TASK_PLANNERS. The cabinet search is the
+# five-compartment task only: profile 16 and its dataset are superseded
+# (owner, 2026-10-25 and 2026-10-30).
+from utils.task_registry import profile_tasks as _profile_tasks
+
+TASKS = _profile_tasks()
 
 
 def profile_name(name):
@@ -94,7 +93,15 @@ def load_profile(name="cabinet_search5"):
 def task_config(profile):
     import my_scenes  # noqa: F401
     _, module, cls = TASKS[profile_name(profile["env_id"])]
-    cfg = getattr(importlib.import_module(module), cls).cfg
+    task_cls = getattr(importlib.import_module(module), cls)
+    if not hasattr(task_cls, "cfg"):
+        # An inherited (legacy) task has no pinned config dataclass. Its profile
+        # pins the env for reproducible single episodes; dataset collection and
+        # provenance stay refused rather than guessing a config.
+        if profile.get("task"):
+            raise ValueError(f"{cls} has no cfg; the profile's task block cannot be pinned")
+        return {}
+    cfg = task_cls.cfg
     cfg.validate()
     for key, expected in profile["task"].items():
         actual = len(cfg.compartments) if key == "num_compartments" else getattr(cfg, key)

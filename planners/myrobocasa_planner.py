@@ -1,12 +1,5 @@
-import argparse
-import random
-from datetime import datetime
-from pathlib import Path
-
-import gymnasium as gym
 import numpy as np
 import sapien
-import torch
 from trimesh.primitives import Box
 
 from mani_skill.agents.robots import Fetch
@@ -15,28 +8,12 @@ from robots.fetch.extand_legacy import FetchMotionPlanningSapienSolver
 from robots.fetch.utils_legacy import (
     compute_box_grasp_thin_side_info,
 )
-from utils.logging_utils import PlannerLogger, StreamingVideoRecorder, capture_stdout
 from utils.planners_utils import (
     lower_torso_smooth,
     retract_arm_lift_torso,
     align_arm_over_target,
     drive_base_to_object_target,
 )
-
-
-def parse_args():
-    parser = argparse.ArgumentParser(description="Motion planner for MyRoboCasa-v1 scene")
-    parser.add_argument("--seed", type=int, default=3, help="Random seed (default: 3)")
-    parser.add_argument("--render-mode", type=str, default="rgb_array",
-                        choices=["rgb_array", "human", "sensors"],
-                        help="Render mode (default: rgb_array)")
-    parser.add_argument("--no-video", action="store_true",
-                        help="Disable rendering and video recording")
-    parser.add_argument("--debug", action="store_true", help="Enable debug mode in planner")
-    parser.add_argument("--info", action="store_true", help="Print environment info in planner")
-    parser.add_argument("--log-dir", type=str, default="logs", help="Directory for log output (default: logs)")
-    parser.add_argument("--log-freq", type=int, default=10, help="Write trajectory rows every N steps (default: 10)")
-    return parser.parse_args()
 
 
 def planning(env, seed, debug=False, vis=None, info=False) -> bool:
@@ -191,38 +168,14 @@ def planning(env, seed, debug=False, vis=None, info=False) -> bool:
     return success
 
 
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.myrobocasa_planner"), planning, argv)
+
+
 if __name__ == "__main__":
-    args = parse_args()
-    SEED = args.seed
-    random.seed(SEED)
-    np.random.seed(SEED)
-    torch.manual_seed(SEED)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(SEED)
-
-    print(f"[INFO] seed={SEED}, render_mode='{args.render_mode}', "
-          f"no_video={args.no_video}, debug={args.debug}, info={args.info}, "
-          f"log_dir='{args.log_dir}'")
-
-    run_id = f"myrobocasa_seed{SEED}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    run_dir = Path(args.log_dir) / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    env = gym.make(
-        "MyRoboCasa-v1",
-        num_envs=1,
-        render_mode=None if args.no_video else args.render_mode,
-        obs_mode="state" if args.no_video else None,
-        robot_uids="ds_fetch",
-        control_mode="pd_joint_pos",
-    )
-    # Video-only recording: frames stream straight into ffmpeg, so RAM stays at
-    # a single frame instead of RecordEpisode's whole-episode frame buffer
-    # (~12 GB at the 2048x2048 render resolution).
-    if not args.no_video:
-        env = StreamingVideoRecorder(env, output_dir=str(run_dir), video_fps=30)
-    env = PlannerLogger(env, log_dir=run_dir, name=f"myrobocasa_seed{SEED}", log_freq=args.log_freq, run_dir=run_dir)
-    env.action_space.seed(SEED)
-    with capture_stdout(env.dir / "console.log"):
-        planning(env, SEED, debug=args.debug, info=args.info)
-    env.close()
+    raise SystemExit(main())

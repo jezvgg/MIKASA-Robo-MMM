@@ -1966,3 +1966,15 @@ def _solve(
             say(env, "physical miss: target lost on approach to bowl")
             return res
         return season.pour_and_shake(env, planner, task, target, shakes)
+
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.season_dish_planner"), solve, argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

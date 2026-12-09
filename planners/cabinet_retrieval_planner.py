@@ -1794,3 +1794,16 @@ def ready_by_line(env, planner, task, ready, *, drive: float, grasp,
         return planner.follow_forward_path_w_refinement(line, refine=True)
     say(env, f"{label}: no line", tried=tried[:8], ik_goals=len(order))
     return -1
+
+
+
+from planners.runner import main as run_main
+from utils.task_registry import spec as task_spec
+
+
+def main(argv=None):
+    return run_main(task_spec("planners.cabinet_retrieval_planner"), solve, argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

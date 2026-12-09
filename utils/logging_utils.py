@@ -134,6 +134,7 @@ class PlannerLogger(gym.Wrapper):
         except (TypeError, ValueError) as e:
             raise ValueError(f"invalid log_freq {log_freq!r}") from e
         self._step = 0
+        self._total_steps = 0
         # Flush the event log in batches instead of per event: per-event flush()
         # from W parallel workers is a metadata storm on NFS. 64 events is well
         # under a second of planner output, so nothing observable is lost.
@@ -250,6 +251,7 @@ class PlannerLogger(gym.Wrapper):
     # --- gym interface --------------------------------------------------
     def step(self, action):
         self._step += 1
+        self._total_steps += 1
         obs, reward, terminated, truncated, info = self.env.step(action)
         for observer in tuple(self._step_observers):
             observer()
@@ -257,6 +259,11 @@ class PlannerLogger(gym.Wrapper):
             for name in list(self._objs):
                 self._write_row(name)
         return obs, reward, terminated, truncated, info
+
+    @property
+    def total_steps(self):
+        """Control steps across resets: `_step` restarts at each reset."""
+        return self._total_steps
 
     def reset(self, *args, **kwargs):
         self._step = 0

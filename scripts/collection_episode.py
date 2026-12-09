@@ -22,17 +22,23 @@ planner's own lines. ``--video-dir DIR`` records the render camera to DIR (Recor
 ``--trajectory-out`` saves every control step's robot qpos and action to an ``.npz``.
 """
 import argparse
-import json
 from pathlib import Path
 
-PROFILES = Path(__file__).resolve().parents[1] / "utils" / "collection"
+from utils.task_registry import pinned, spec as task_spec
+
+EXIT_SUCCESS = 0
+EXIT_FAILED = 1
+
+
+def _exit_code(verdict):
+    from planners.runner import EXIT_CODES
+
+    return EXIT_CODES.get(verdict, EXIT_FAILED)
 
 
 def main():
-    from utils.collection.profile import TASKS
-
     ap = argparse.ArgumentParser()
-    ap.add_argument("task", choices=tuple(TASKS))
+    ap.add_argument("task", choices=tuple(pinned()))
     ap.add_argument("seed", type=int)
     ap.add_argument("--actions", type=Path, default=None,
                     help="replay this .npy of 10 Hz action targets instead of planning")
@@ -60,7 +66,8 @@ def main():
     from utils.collection.profile import experiment_env, profile_env_kwargs
     from utils.mikasa.seeding import seed_everything
 
-    profile = json.loads((PROFILES / f"{args.task}_profile.json").read_text())
+    spec = task_spec(args.task)
+    profile = spec.load_profile()
     kwargs = {}
     if args.assisted_grasp is not None:
         kwargs["assisted_grasp"] = args.assisted_grasp
@@ -92,6 +99,7 @@ def main():
         base.step = traced_step
     env.log_event = lambda event, message, **extra: print(
         f"[event] step={int(base.elapsed_steps.reshape(-1)[0])} {event} {message}", flush=True)
+    verdict = None
     try:
         if args.actions is not None:
             import numpy as np
@@ -142,7 +150,8 @@ def main():
             print(f"video {args.video_dir}/{name}.mp4", flush=True)
     finally:
         env.close()
+    return _exit_code(verdict)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
