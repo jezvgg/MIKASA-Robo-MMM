@@ -15,20 +15,8 @@ import numpy as np
 from mani_skill.utils import common
 
 
-def _json_default(value):
-    """Serialize common numpy/torch values used in episode metadata."""
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    if hasattr(value, "detach") and hasattr(value, "cpu"):
-        return value.detach().cpu().tolist()
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except (TypeError, ValueError):
-            pass
-    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+#: `json.dumps` hook for episode metadata; shared with the replay tools.
+from utils.jsonable import jsonable as _json_default  # noqa: E402
 
 
 def _looks_like_an_actor(value):

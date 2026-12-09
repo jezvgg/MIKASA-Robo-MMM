@@ -14,14 +14,9 @@ import my_scenes  # noqa: F401
 import numpy as np
 
 from utils.dummy_policy import DummyPolicy
+from utils.jsonable import scalar_bool
 
 ENV_ID = "MyRoboCasa_TakeItBack-v1"
-
-
-def scalar_bool(value) -> bool:
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    return bool(np.asarray(value).reshape(-1)[0])
 
 
 def evaluate(

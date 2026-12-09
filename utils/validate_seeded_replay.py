@@ -26,6 +26,7 @@ import my_scenes  # noqa: F401  (registration side effects)
 from mani_skill.utils.wrappers.record import RecordEpisode
 from utils.episode_replay import EpisodeSpec, SeededEpisodeBuilder
 from utils.logging_utils import PlannerLogger
+from utils.jsonable import jsonable as _jsonable
 from utils.mikasa.seeding import seed_everything
 from utils.test_planner import (
     accepts_scene_idx,
@@ -65,25 +66,6 @@ PLANNER_CASES = (
     PlannerCase("MikasaCabinetSearch5-v0", "cabinet_search_planner", "pd_joint_pos"),
     PlannerCase("MikasaDepthRecall-v1", "depth_recall_v1_planner", "pd_joint_pos"),
 )
-
-
-def _jsonable(value: Any):
-    if isinstance(value, dict):
-        return {str(k): _jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    if hasattr(value, "detach") and hasattr(value, "cpu"):
-        return value.detach().cpu().tolist()
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except (TypeError, ValueError):
-            pass
-    return value
 
 
 def _bool(value: Any) -> bool:

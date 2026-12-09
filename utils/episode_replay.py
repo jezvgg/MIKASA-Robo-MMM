@@ -12,6 +12,8 @@ import copy
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from utils.jsonable import jsonable as _jsonable
 from typing import Any
 
 import gymnasium as gym
@@ -23,28 +25,6 @@ from utils.mikasa.seeding import seed_everything
 
 
 SCHEMA_VERSION = 1
-
-
-def _jsonable(value: Any):
-    """Convert common simulator/config values to JSON-safe Python values."""
-    if isinstance(value, dict):
-        return {str(k): _jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, np.generic):
-        return value.item()
-    if hasattr(value, "detach") and hasattr(value, "cpu"):
-        return value.detach().cpu().tolist()
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except (TypeError, ValueError):
-            pass
-    if isinstance(value, Path):
-        return str(value)
-    return value
 
 
 @dataclass(frozen=True)

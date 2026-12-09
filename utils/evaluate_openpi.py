@@ -47,9 +47,7 @@ def policy_observation(obs: dict, prompt: str) -> dict:
     }
 
 
-def scalar_bool(value) -> bool:
-    return bool(to_numpy(value).reshape(-1)[0])
-
+from utils.jsonable import scalar_bool  # noqa: E402  (kept as a public name)
 
 def evaluate(args) -> tuple[int, int]:
     policy = WebsocketClientPolicy(host=args.host, port=args.port)

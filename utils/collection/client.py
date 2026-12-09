@@ -25,8 +25,7 @@ def as_numpy(value):
     return np.asarray(value)
 
 
-def scalar_bool(value) -> bool:
-    return bool(as_numpy(value).item())
+from utils.jsonable import scalar_bool  # noqa: E402  (re-export: callers import it here)
 
 
 def policy_metadata() -> dict:
