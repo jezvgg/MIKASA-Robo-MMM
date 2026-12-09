@@ -183,3 +183,15 @@ def test_the_hub_listing_and_the_registry_name_the_same_datasets():
 
     assert set(DATASET_ORDER) == set(dataset_keys())
     assert tuple(DATASET_TASK_PLANNERS) == DATASET_ORDER
+
+
+def test_a_crashing_planner_is_not_mistaken_for_a_miss(monkeypatch):
+    from planners import runner
+    from utils.task_registry import spec
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("no grasp")
+
+    monkeypatch.setattr(runner, "run", boom)
+    assert runner.EXIT_ERROR != runner.EXIT_MISSED
+    assert runner.main(spec("same_drawer"), lambda env, seed: True, ["--no-video"]) == runner.EXIT_ERROR

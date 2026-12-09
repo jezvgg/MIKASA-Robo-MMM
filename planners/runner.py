@@ -468,7 +468,15 @@ def main(spec_: TaskSpec | str, planner=None, argv=None) -> int:
     if args.ik_chain is not None:
         os.environ["MIKASA_IK_CHAIN"] = "1" if args.ik_chain else "0"
     fn = planner or _entry(spec)[1]
-    summary = run(spec, fn, args)
+    try:
+        summary = run(spec, fn, args)
+    except Exception:
+        # A crash is not a verdict: exit 1 means the planner ran and missed, so an
+        # uncaught traceback must not be able to look like a task failure in a sweep.
+        traceback.print_exc()
+        print(f"task={spec.key} seed={args.seed} pinned={int(spec.pinned)} verdict=error",
+              file=sys.stderr)
+        return EXIT_ERROR
     if args.json:
         import json
 
@@ -477,7 +485,3 @@ def main(spec_: TaskSpec | str, planner=None, argv=None) -> int:
         print(summary_line(summary))
     return EXIT_CODES[summary["verdict"]]
 
-
-def entry_main(module_name: str, planner=None, argv=None) -> int:
-    """`main` for a planner module, resolving its spec from the module path."""
-    return main(resolve_spec(module_name), planner=planner, argv=argv)
