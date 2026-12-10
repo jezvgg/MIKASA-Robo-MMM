@@ -59,7 +59,6 @@ class BuiltEnv:
     env: object
     profile: dict | None
     assisted_grasp: bool | None
-    render_mode: str | None
     base: object
 
 
@@ -204,17 +203,10 @@ def build_env(spec: TaskSpec, args) -> BuiltEnv:
     obs_mode = args.obs_mode or ("rgb" if render_mode else spec.obs_mode)
     profile = spec.load_profile()
 
-    def make(**kwargs):
-        return gym.make(spec.env_id, num_envs=1, obs_mode=obs_mode,
-                        control_mode=kwargs.pop("control_mode", spec.control_mode),
-                        robot_uids="ds_fetch", **kwargs)
-
     if profile is not None:
         from utils.collection.profile import profile_env_kwargs
 
         kwargs = profile_env_kwargs(profile, obs_mode=obs_mode)
-        if render_mode is not None:
-            kwargs["render_mode"] = render_mode
         if args.assisted_grasp is not None:
             kwargs["assisted_grasp"] = args.assisted_grasp
         if args.scene_idx is not None:
@@ -225,17 +217,11 @@ def build_env(spec: TaskSpec, args) -> BuiltEnv:
             raise SystemExit("a pinned profile fixes control_mode; --control-mode would change the task")
         if args.sim_backend and args.sim_backend != kwargs.get("sim_backend"):
             raise SystemExit("a pinned profile fixes sim_backend; use an unpinned task to change it")
-        if args.max_steps:
-            kwargs["max_episode_steps"] = args.max_steps
-        env = gym.make(spec.env_id, **kwargs)
-        env.unwrapped.motion_parameters = dict(profile["planner"].get("motion_parameters", {}))
     else:
         # The env's registered default may be the raw-delta mode; every planner here
         # speaks the 13D pd_joint_pos contract unless it says otherwise.
         kwargs = dict(control_mode=args.control_mode or spec.control_mode,
                       render_backend=spec.render_backend, sim_config=dict(spec.sim_config))
-        if render_mode is not None:
-            kwargs["render_mode"] = render_mode
         if spec.accepts_scene_idx():
             scene_idx = spec.scene_idx if args.scene_idx is None else args.scene_idx
             if scene_idx is not None:
@@ -245,13 +231,18 @@ def build_env(spec: TaskSpec, args) -> BuiltEnv:
             kwargs["assisted_grasp"] = assisted
         if args.sim_backend:
             kwargs["sim_backend"] = args.sim_backend
-        if args.max_steps:
-            kwargs["max_episode_steps"] = args.max_steps
-        env = gym.make(spec.env_id, **kwargs)
+
+    # Not task defaults: the same two overrides mean the same thing on both paths.
+    if render_mode is not None:
+        kwargs["render_mode"] = render_mode
+    if args.max_steps:
+        kwargs["max_episode_steps"] = args.max_steps
+    env = gym.make(spec.env_id, **kwargs)
+    if profile is not None:
+        env.unwrapped.motion_parameters = dict(profile["planner"].get("motion_parameters", {}))
 
     assisted = getattr(env.unwrapped, "assisted_grasp", None)
-    return BuiltEnv(env=env, profile=profile, assisted_grasp=assisted,
-                    render_mode=render_mode, base=env.unwrapped)
+    return BuiltEnv(env=env, profile=profile, assisted_grasp=assisted, base=env.unwrapped)
 
 
 def install_runtime(env, *, name: str, log_dir: str | None, log_freq: int):
