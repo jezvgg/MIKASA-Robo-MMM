@@ -12,8 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-ARM = ("shoulder_pan_joint", "shoulder_lift_joint", "upperarm_roll_joint", "elbow_flex_joint",
-       "forearm_roll_joint", "wrist_flex_joint", "wrist_roll_joint")
+from robots.fetch.actions import ARM_JOINTS as ARM
 
 STUB = r'''
 import json, os, sys

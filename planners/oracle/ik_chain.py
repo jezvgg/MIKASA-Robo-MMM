@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import sapien
+
+from robots.fetch.actions import ARM_JOINTS
 from robots.fetch.utils import slerp as _slerp
 
 #: b1k ``plan_descent`` refuses a 2 cm step whose joints move more than this.
@@ -43,8 +45,6 @@ DEDUP_RAD = 0.25
 #: Hard-pose solutions walked back at most (b1k: up to 6 contact solutions).
 KEEP = 6
 
-ARM_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "upperarm_roll_joint",
-              "elbow_flex_joint", "forearm_roll_joint", "wrist_flex_joint", "wrist_roll_joint")
 
 
 def enabled() -> bool:

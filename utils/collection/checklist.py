@@ -15,26 +15,18 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from robots.fetch.actions import ARM_JOINTS, ARM_ROLL_JOINTS
+
+from .contract import CAMERAS
+
 ITEMS = [
     f"{section}{i}"
     for section, n in zip("ABCDEFGH", (5, 6, 3, 9, 5, 3, 5, 5))
     for i in range(1, n + 1)
 ]
-CAMS = {
-    "left_base_camera_link": [256, 256, 3],
-    "right_base_camera_link": [256, 256, 3],
-    "fetch_hand": [128, 128, 3],
-}
-ROLL = ["upperarm_roll_joint", "forearm_roll_joint", "wrist_roll_joint"]
-ARM = [
-    "shoulder_pan_joint",
-    "shoulder_lift_joint",
-    "upperarm_roll_joint",
-    "elbow_flex_joint",
-    "forearm_roll_joint",
-    "wrist_flex_joint",
-    "wrist_roll_joint",
-]
+CAMS = {name: list(shape) for name, shape in CAMERAS.items()}
+ARM = list(ARM_JOINTS)
+ROLL = list(ARM_ROLL_JOINTS)
 
 
 def read(path):

@@ -13,6 +13,7 @@ DATASET_REPO_ID = "MIKASA-Robo-MMM/MIKASA-Robo-MMM"
 # dataset scope, not executable profile availability; profile.py:TASKS is narrower.
 # Derived from the registry so a renamed planner module moves the dataset with it:
 # the key is the dataset's own name, which is not always the task key.
+from robots.fetch.actions import ACTION_NAMES as _ACTION_NAMES  # noqa: E402
 from utils.task_registry import TASKS as _TASKS  # noqa: E402  (kept beside its use)
 
 # The order is the HF root listing's, not the registry's: it is the order the
@@ -33,21 +34,7 @@ CAMERAS = {
     "right_base_camera_link": (256, 256, 3),
     "fetch_hand": (128, 128, 3),
 }
-ACTION_NAMES = [
-    "shoulder_pan_joint",
-    "shoulder_lift_joint",
-    "upperarm_roll_joint",
-    "elbow_flex_joint",
-    "forearm_roll_joint",
-    "wrist_flex_joint",
-    "wrist_roll_joint",
-    "gripper",
-    "head_pan_joint",
-    "head_tilt_joint",
-    "torso_lift_joint",
-    "base_forward_velocity",
-    "base_yaw_velocity",
-]
+ACTION_NAMES = list(_ACTION_NAMES)
 
 
 def read_json(path: Path) -> dict:

@@ -5,16 +5,7 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-ARM_JOINTS = (
-    "shoulder_pan_joint",
-    "shoulder_lift_joint",
-    "upperarm_roll_joint",
-    "elbow_flex_joint",
-    "forearm_roll_joint",
-    "wrist_flex_joint",
-    "wrist_roll_joint",
-)
-BODY_JOINTS = ("torso_lift_joint", "head_pan_joint", "head_tilt_joint")
+from robots.fetch.actions import ARM_JOINTS, BODY_JOINTS
 
 
 def randomize_initial_joints(env, env_idx):
