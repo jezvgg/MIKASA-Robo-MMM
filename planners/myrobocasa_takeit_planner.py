@@ -56,13 +56,6 @@ EXECUTION_ACTION_NOISE = float(os.environ.get("MIKASA_ACTION_NOISE", "0.001"))
 EXECUTION_NOISE_HOLD = int(os.environ.get("MIKASA_NOISE_HOLD", "10"))
 
 
-def _repair_trajectory_metadata(
-    run_dir: Path, sim_backend: str, episode_seed: int
-) -> None:
-    """Repair actual reset seeds and persist the resolved physics backend."""
-    path = run_dir / "trajectory.json"
-    if path.exists():
-        patch_trajectory_metadata(path, sim_backend, episode_seed=episode_seed)
 
 
 def _counter_direction_toward_cup(
