@@ -238,6 +238,6 @@ def dataset_keys() -> dict[str, TaskSpec]:
 
 
 def profile_tasks() -> dict[str, tuple[str, str, str]]:
-    """The tuple view `utils/collection/profile.py` published before this registry."""
+    """The `(env_id, scene_module, scene_class)` view `utils/collection/profile.py` reads."""
     return {k: (v.env_id, v.scene_module, v.scene_class) for k, v in pinned().items()}
 

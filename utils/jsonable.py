@@ -54,10 +54,10 @@ def scalar_bool(value) -> bool:
 
 
 def info_flag(info: dict, key: str, idx: int = 0) -> bool:
-    """`info[key][idx]` as a bool — what every planner's `_b` re-implemented."""
+    """`info[key][idx]` as a bool (a size-1 env flag)."""
     return bool(to_numpy(info[key]).reshape(-1)[idx])
 
 
 def info_float(info: dict, key: str, idx: int = 0) -> float:
-    """`info[key][idx]` as a float — what every planner's `_f` re-implemented."""
+    """`info[key][idx]` as a float (a size-1 env value)."""
     return float(to_numpy(info[key]).reshape(-1)[idx])
