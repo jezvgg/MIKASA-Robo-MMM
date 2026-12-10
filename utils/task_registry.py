@@ -25,7 +25,7 @@ own command line has always used, and ``--help``/README say so.
 from __future__ import annotations
 
 import importlib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 #: The simulation clock every task runs on: the recorded action contract is 10 Hz
@@ -60,7 +60,6 @@ class TaskSpec:
     entry: str | None = None
     #: The one seed default every planner command line shares.
     seed: int = 0
-    notes: str = ""
 
     @property
     def pinned(self) -> bool:
@@ -163,7 +162,6 @@ TASKS: dict[str, TaskSpec] = {
         profile="takeitback",
         dataset_key="takeitback",
         scene_idx=None,
-        notes="fixed fixture seed; no scene_idx parameter",
     ),
     "veggie": TaskSpec(
         key="veggie",
@@ -175,7 +173,6 @@ TASKS: dict[str, TaskSpec] = {
         profile="veggie",
         dataset_key="veggie",
         scene_idx=None,
-        notes="fixed fixture seed; no scene_idx parameter",
     ),
     "my_robocasa": TaskSpec(
         key="my_robocasa",
@@ -185,7 +182,6 @@ TASKS: dict[str, TaskSpec] = {
         planner_module="planners.myrobocasa_planner",
         entry="planning",
         scene_idx=None,
-        notes="inherited task: no profile and no pinned kitchen; scene_idx=None draws one",
     ),
     "water_plants": TaskSpec(
         key="water_plants",
@@ -232,19 +228,12 @@ def spec(name: str) -> TaskSpec:
         raise KeyError(f"unknown task {name!r}; known: {known}") from None
 
 
-def by_env_id(env_id: str) -> TaskSpec:
-    return spec(env_id)
-
-
-def by_planner(module: str) -> TaskSpec:
-    return spec(module)
-
-
 def pinned() -> dict[str, TaskSpec]:
     return {k: v for k, v in TASKS.items() if v.pinned}
 
 
 def dataset_keys() -> dict[str, TaskSpec]:
+    """The dataset key each published export uses (the h5 bucket names)."""
     return {v.dataset_key: v for v in TASKS.values() if v.dataset_key}
 
 
@@ -252,15 +241,3 @@ def profile_tasks() -> dict[str, tuple[str, str, str]]:
     """The tuple view `utils/collection/profile.py` published before this registry."""
     return {k: (v.env_id, v.scene_module, v.scene_class) for k, v in pinned().items()}
 
-
-def registered_env_ids() -> set[str]:
-    """Env ids this registry covers that ManiSkill has actually registered."""
-    import my_scenes  # noqa: F401
-    from mani_skill.utils.registration import REGISTERED_ENVS
-
-    return {v.env_id for v in TASKS.values() if v.env_id in REGISTERED_ENVS}
-
-
-def with_defaults(spec_: TaskSpec, **overrides: Any) -> TaskSpec:
-    """A copy with only the overrides that are not None applied."""
-    return replace(spec_, **{k: v for k, v in overrides.items() if v is not None})

@@ -12,3 +12,6 @@ videos/
 my_scenes/*.png
 .venv-sim/
 graphify-out/
+
+# Agent reports, not part of the codebase (tracked until 2026-12-10).
+research/
