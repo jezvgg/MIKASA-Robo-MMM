@@ -45,7 +45,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, restore_fetch_rest
 
 #: The drawer column this task plays on, and the load-bearing reason it is ONE column:
 #: the four drawers share a dock to the millimetre (`robocasa_utils.dedup_docks`), so
@@ -490,12 +490,7 @@ class SameDrawerTask(AssistedGraspTask, BaseEnv):
             randomize_initial_joints(self, env_idx)
 
     def _restore_robot(self, env_idx: torch.Tensor):
-        """Rest keyframe + the column dock, overwriting whatever dock the scene
-        builder picked (same rationale and ordering as season_dish)."""
-        if self.agent is None:
-            return
-        self.agent.robot.set_qpos(self.agent.keyframes["rest"].qpos)
-        self.agent.robot.set_pose(Pose.create(self._robot_start[env_idx]))
+        restore_fetch_rest(self, env_idx, root_pose=Pose.create(self._robot_start[env_idx]))
 
     # --------------------------------------------------------------- evaluate --
 

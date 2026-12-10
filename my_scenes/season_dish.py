@@ -59,7 +59,7 @@ from utils.mikasa.shake_counter import lean_from_down_deg, step_shakes, step_upr
 from utils.fridge_picture import FridgePictures
 from pathlib import Path
 from transforms3d.euler import euler2quat
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat, restore_fetch_rest
 from utils.robocasa_utils import (
     parking_pose,
     counter_frame,
@@ -1209,27 +1209,13 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
 
 
     def _restore_robot(self, env_idx: torch.Tensor):
-        """The rest keyframe and the task's start pose at the station dock, for every robot.
-
-        `scene_builder.initialize` restores the robot only when uid == "fetch"
-        (scene_builder.py:563-577 compares a literal), and even then to *its* pose —
-        `robot_poses[env_idx]`, a dock at a fixture it picked by `rng.choice`
-        (scene_builder.py:528-551) — not to the task's `_robot_start`, the counter
-        dock slid in front of the condiment station (T5, K38). Until 2026-08-18 this
-        method returned early for uid "fetch" and restored `ds_fetch` to
-        `robot_poses` — a random dock of the builder's, often at another fixture.
-        No uid test now (as burner.py): this runs after `scene_builder.initialize`
-        and simply overwrites it, which is safe and idempotent. (The uid test in
-        `_fix_ds_fetch_collision_bits` is a different matter and must stay.)
-        """
-        if self.agent is None:
-            return
         q = self.agent.keyframes["rest"].qpos.copy()
         if getattr(self, "motion_parameters", {}).get("compact_initial_and_travel", False):
             for name, value in REFERENCE_COMPACT.items():
                 q[int(self.agent.robot.active_joints_map[name].active_index[0])] = value
-        self.agent.robot.set_qpos(q)
-        self.agent.robot.set_pose(Pose.create(self._robot_start[env_idx]))
+        q = torch.as_tensor(np.asarray(q, dtype=np.float32))
+        restore_fetch_rest(self, env_idx, qpos=q,
+                           root_pose=Pose.create(self._robot_start[env_idx]))
 
     # --------------------------------------------------------------- evaluate --
 

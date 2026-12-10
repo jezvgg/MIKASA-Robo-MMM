@@ -51,6 +51,7 @@ from utils.robocasa_utils import (load_objaverse_actor, objaverse_index, parking
 from utils.scene_utils import (
     exempt_ds_fetch_from_kitchen,
     load_pinned_kitchen,
+    restore_fetch_rest,
     yaw_quat,
 )
 
@@ -665,16 +666,7 @@ class DepthRecallV1Task(BaseEnv):
 
 
     def _restore_robot(self, env_idx: torch.Tensor, row_x: torch.Tensor, jx: torch.Tensor):
-        """Rest keyframe, then the task's own start on the open floor south of the row.
-
-        `scene_builder.initialize` restores the robot only for uid "fetch", and then to
-        a dock IT drew (`robot_poses`), not to the task's. No uid test here: this runs
-        after it and simply overwrites, which is safe and idempotent.
-        """
-        keyframe = self.agent.keyframes["rest"]
-        qpos = torch.as_tensor(np.asarray(keyframe.qpos, dtype=np.float32))
-        self.agent.robot.set_qpos(qpos.unsqueeze(0).repeat(len(env_idx), 1))
-        self.agent.robot.set_root_pose(sapien.Pose())
+        restore_fetch_rest(self, env_idx, root_pose=sapien.Pose())
         q = self.agent.robot.get_qpos()
         q[env_idx, 0] = row_x + jx[:, 0] * self.cfg.start_jitter_x
         q[env_idx, 1] = self.cfg.start_y + jx[:, 1] * self.cfg.start_jitter_y

@@ -46,7 +46,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, load_pinned_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, load_pinned_kitchen, restore_fetch_rest
 
 #: Keys `get_state_dict` adds beyond the simulator state. One place, so the state
 #: tests and the implementation cannot drift apart.
@@ -345,12 +345,7 @@ class CabinetRetrievalTask(BaseEnv):
             self.succeeded[env_idx] = False
 
     def _restore_robot(self, env_idx: torch.Tensor):
-        """The rest keyframe for every robot uid (scene_builder only restores
-        uid == "fetch", and to its own drawn dock — water_plants' measured note)."""
-        keyframe = self.agent.keyframes["rest"]
-        qpos = torch.as_tensor(np.asarray(keyframe.qpos, dtype=np.float32))
-        self.agent.robot.set_qpos(qpos.unsqueeze(0).repeat(len(env_idx), 1))
-        self.agent.robot.set_root_pose(sapien.Pose())
+        restore_fetch_rest(self, env_idx, root_pose=sapien.Pose())
 
     def _after_reconfigure(self, options: dict):
         self.has_been_lifted = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)

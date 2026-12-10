@@ -151,3 +151,24 @@ def yaw_quat(b: int, *, random_yaw: bool = True) -> torch.Tensor:
     return torch.stack(
         [torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b), torch.sin(yaw / 2)], dim=1
     )
+
+
+def restore_fetch_rest(task, env_idx, *, root_pose=None, qpos=None):
+    """Put the robots of `env_idx` on the task's rest keyframe (and a start pose).
+
+    `scene_builder.initialize` restores the robot only when uid == "fetch"
+    (scene_builder.py:563-577 compares a literal), and even then to *its* own pose —
+    `robot_poses[env_idx]`, a dock at a fixture it picked with `rng.choice`
+    (scene_builder.py:528-551) — not to the task's `_robot_start`. Every task therefore
+    overwrites it right after; no uid test, as in `burner.py`: this runs after
+    `scene_builder.initialize` and is safe and idempotent. (The uid test in
+    `_fix_ds_fetch_collision_bits` is a different matter and must stay.)
+    """
+    if task.agent is None:
+        return
+    if qpos is None:
+        keyframe = task.agent.keyframes["rest"]
+        qpos = torch.as_tensor(np.asarray(keyframe.qpos, dtype=np.float32))
+    task.agent.robot.set_qpos(qpos.unsqueeze(0).repeat(len(env_idx), 1))
+    if root_pose is not None:
+        task.agent.robot.set_root_pose(root_pose)

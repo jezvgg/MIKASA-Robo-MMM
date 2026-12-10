@@ -146,7 +146,7 @@ from utils.robocasa_utils import (
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat, restore_fetch_rest
 
 # Where an unoccupied site's plant is parked. MIKASA-Robo's constant
 # (memory_envs/chain_rule_transfer.py:47) and idiom (remember_color.py:203), reached
@@ -1881,20 +1881,7 @@ class WaterPlantsTask(BaseEnv):
 
 
     def _restore_robot(self, env_idx: torch.Tensor):
-        """The rest keyframe, for every robot uid.
-
-        `scene_builder.initialize` restores the robot only when uid == "fetch"
-        (scene_builder.py:563-577 compares a literal), and even then to *its* pose —
-        a dock at a fixture it picked with `rng.choice` — not to the refill dock this
-        task starts at. No uid test, as in `burner.py` and `season_dish.py`: this runs
-        after `scene_builder.initialize` and simply overwrites it, which is safe and
-        idempotent. The base pose is written by `_initialize_episode` right after,
-        with the episode's jitter. (The uid test in `_fix_ds_fetch_collision_bits`
-        is a different matter and must stay.)
-        """
-        if self.agent is None:
-            return
-        self.agent.robot.set_qpos(self.agent.keyframes["rest"].qpos)
+        restore_fetch_rest(self, env_idx)
 
     # --------------------------------------------------------------- evaluate --
 

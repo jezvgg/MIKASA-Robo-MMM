@@ -39,7 +39,7 @@ from utils.mikasa.assisted_grasp import AssistedGraspTask
 from utils.robocasa_utils import (require_get_fixture, restore_task_tensor, parking_pose,
                                   load_objaverse_actor, objaverse_mjcf)
 from pathlib import Path
-from utils.scene_utils import exempt_ds_fetch_from_kitchen
+from utils.scene_utils import exempt_ds_fetch_from_kitchen, restore_fetch_rest
 
 #: Keys `get_state_dict` adds beyond the simulator state — every one is task
 #: MEMORY or the ticket. One place, so the state tests and `SearchLatches`
@@ -1759,12 +1759,7 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
             randomize_initial_joints(self, env_idx)
 
     def _restore_robot(self, env_idx: torch.Tensor):
-        """The rest keyframe for every robot uid (scene_builder only restores
-        uid == "fetch", and to its own drawn dock)."""
-        keyframe = self.agent.keyframes["rest"]
-        qpos = torch.as_tensor(np.asarray(keyframe.qpos, dtype=np.float32))
-        self.agent.robot.set_qpos(qpos.unsqueeze(0).repeat(len(env_idx), 1))
-        self.agent.robot.set_root_pose(sapien.Pose())
+        restore_fetch_rest(self, env_idx, root_pose=sapien.Pose())
 
     # ------------------------------------------------------------ sim reads --
 
