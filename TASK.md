@@ -647,3 +647,42 @@ Legacy-гейт был шире (`control_mode in COMPOSE_MODES`) — возвр
 коммита `4119aa4`; на ветке их эпизоды будут другими по числу шагов при том же
 вердикте. Оракульные задачи не затронуты: same_drawer 8250000 → 1076 после правки,
 `pytest tests utils/collection -m "not gpu_sim"` — 435 passed, 6 skipped.
+
+## Повторы: одна реализация на каждую привычку (2026-12-10)
+
+Второй проход — уже не по «одному контракту», а по телам функций: AST-сверка
+(нормализованные сигнатуры + тела, докстринги срезаны) и шинглы по 8–12 строк.
+После удаления `extand_legacy` почти всё, что оставалось, — мелкие привычки,
+размноженные по файлам:
+
+* `_np`/`_b`/`_f` (182 вызова `_np`) — теперь `utils/jsonable.to_numpy`
+  (`as _np`), `info_flag`, `info_float`;
+* `_yaw_quat` в трёх сценах — `utils/scene_utils.yaw_quat(random_yaw=...)`
+  (DepthRecall — детерминированный ноль, две другие — случайный курс);
+* пролог `_load_scene` у CabinetRetrieval и DepthRecall (фикстуры по полному
+  стеблю, строгий резолв двери, exempt-биты ds_fetch) —
+  `utils/scene_utils.load_pinned_kitchen(..., exempt_scope=)`;
+* шесть `_restore_robot` (один и тот же абзац про то, почему нельзя верить
+  `scene_builder.initialize`) — `utils/scene_utils.restore_fetch_rest(
+  root_pose=None, qpos=None)`;
+* `ACTION_REPEAT = 2` в двух оценщиках рядом с `CONTROL_FPS // POLICY_FPS` из
+  `utils/collection/contract.py`, `CAMERAS` и `to_numpy` в
+  `utils/evaluate_openpi.py` — импортируются из контракта и `utils/jsonable`;
+* два одинаковых замыкания `grasp_offset` в Veggies —
+  `_tcp_to_object_offset(agent, target)`.
+
+Не тронуто сознательно: `say`/`fail` в шести планировщиках (у WaterPlants `say`
+добавляет `t=elapsed_steps`, докстринги-примеры у остальных — документация),
+`_default_sensor_configs → []` (одна строка), `utils/evaluate_dummy_policy.py` и
+`utils/evaluate_openpi.py` (разные политики, разные env, общий только конверт —
+абстракция дороже дубля), `tools/` (вне git).
+
+Проверка — те же сиды, те же вердикты и шаги: same_drawer 8250000 → success@1076,
+depth_recall 7965000 → success@2772, cabinet_search5 7847000 → success@898,
+7847002 → success@4752, season_dish 7700000 → success@883, 7700002 → missed@374,
+cabinet_retrieval 400 → success@547, water_plants 400 → success@2807.
+`pytest tests utils/collection -m "not gpu_sim"` — 435 passed, 6 skipped.
+
+Отдельное наблюдение: veggie 400 соло даёт то missed@715, то success@1816 без
+всякой нагрузки — бистабильность эпизода, а не шум пула; в отчётах сидов её надо
+писать парой.
