@@ -8,10 +8,10 @@ from pathlib import Path
 
 import numpy as np
 
+from utils.collection.contract import ACTION_REPEAT
 from utils.policies.data import CAMERAS, FetchDataset
 
 ENVIRONMENTS = {"takeitback": "MyRoboCasa_TakeItBack-v1", "veggie": "MyRoboCasa_FridgeVeggies-v1"}
-ACTION_REPEAT = 2
 
 
 def finite_actions(value):

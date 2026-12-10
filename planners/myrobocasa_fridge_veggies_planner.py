@@ -553,6 +553,13 @@ def _retreat_with_vegetable(env, planner, target_veg):
     return success
 
 
+def _tcp_to_object_offset(agent, target) -> np.ndarray:
+    """The target's position in the TCP frame (rotation only, no depth)."""
+    rotation = agent.tcp.pose.sp.to_transformation_matrix()[:3, :3]
+    delta = target.pose.p[0].cpu().numpy() - agent.tcp.pose.p[0].cpu().numpy()
+    return rotation.T @ delta
+
+
 def _pot_bowl_center_world(plate):
     mesh = plate.get_first_collision_mesh(to_world_frame=True)
     if mesh is None:
@@ -570,21 +577,16 @@ def _pot_bowl_center_world(plate):
 def _approach_pot(env, planner, target_veg):
     agent = env.unwrapped.agent
 
-    def grasp_offset():
-        rotation = agent.tcp.pose.sp.to_transformation_matrix()[:3, :3]
-        delta = target_veg.pose.p[0].cpu().numpy() - agent.tcp.pose.p[0].cpu().numpy()
-        return rotation.T @ delta
-
     if not bool(agent.is_grasping(target_veg)):
         env.log_event(
             "result", "Waypoints 2-12", success=False, failed_waypoint=11,
             reason="target not held before pot approach",
         )
         return False
-    relative = grasp_offset().copy()
+    relative = _tcp_to_object_offset(agent, target_veg).copy()
 
     def lost_grasp():
-        return not bool(agent.is_grasping(target_veg)) or np.linalg.norm(grasp_offset() - relative) > 0.02
+        return not bool(agent.is_grasping(target_veg)) or np.linalg.norm(_tcp_to_object_offset(agent, target_veg) - relative) > 0.02
 
     try:
         pot_center = _pot_bowl_center_world(env.unwrapped.plate)
@@ -721,12 +723,7 @@ def _face_pot(env, planner, target_veg):
             return False
     base_before = agent.base_link.pose.p[0].cpu().numpy().copy()
 
-    def grasp_offset():
-        rotation = agent.tcp.pose.sp.to_transformation_matrix()[:3, :3]
-        delta = target_veg.pose.p[0].cpu().numpy() - agent.tcp.pose.p[0].cpu().numpy()
-        return rotation.T @ delta
-
-    relative = grasp_offset().copy()
+    relative = _tcp_to_object_offset(agent, target_veg).copy()
     try:
         pot_center = _pot_bowl_center_world(env.unwrapped.plate)
     except ValueError as exc:
@@ -752,7 +749,7 @@ def _face_pot(env, planner, target_veg):
     base = agent.base_link.pose.p[0].cpu().numpy()
     error = abs(_heading_error_degrees(agent, pot_center))
     drift = float(np.linalg.norm(base[:2] - base_before[:2]))
-    slip = float(np.linalg.norm(grasp_offset() - relative))
+    slip = float(np.linalg.norm(_tcp_to_object_offset(agent, target_veg) - relative))
     held = bool(agent.is_grasping(target_veg))
     success = bool(
         motion != -1 and error <= 1.0 and drift <= 0.02 and held and slip <= 0.02

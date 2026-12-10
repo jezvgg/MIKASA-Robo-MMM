@@ -40,20 +40,14 @@ from mani_skill.sensors.camera import CameraConfig
 from mani_skill.utils import sapien_utils
 from mani_skill.utils.building import actors
 from mani_skill.utils.registration import register_env
-from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Pose
 from mani_skill.utils.structs.types import SceneConfig, SimConfig
 
 from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGrasp, AssistedGraspConfig
 from utils.robocasa_utils import (load_objaverse_actor, objaverse_index, parking_pose,
-                                  require_get_fixture, restore_task_tensor)
-from utils.scene_utils import (
-    exempt_ds_fetch_from_kitchen,
-    load_pinned_kitchen,
-    restore_fetch_rest,
-    yaw_quat,
-)
+                                  restore_task_tensor)
+from utils.scene_utils import load_pinned_kitchen, restore_fetch_rest, yaw_quat
 
 #: Everything `get_state_dict` adds beyond sim state. All of it is task MEMORY or a
 #: latch; every entry is rank <= 2 (`flatten_state_dict` ends in `torch.hstack`).

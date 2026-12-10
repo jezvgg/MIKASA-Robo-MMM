@@ -10,15 +10,11 @@ import my_scenes  # noqa: F401
 import numpy as np
 from openpi_client.websocket_client_policy import WebsocketClientPolicy
 
+from utils.collection.contract import ACTION_REPEAT  # 10-Hz actions, 20-Hz sim
+from utils.jsonable import scalar_bool, to_numpy  # noqa: F401  (scalar_bool is public)
+from utils.policies.data import CAMERAS
+
 ENV_ID = "MyRoboCasa_TakeItBack-v1"
-CAMERAS = ("left_base_camera_link", "fetch_hand", "right_base_camera_link")
-ACTION_REPEAT = 2  # dataset actions are 10 Hz; simulator runs at 20 Hz
-
-
-def to_numpy(value) -> np.ndarray:
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    return np.asarray(value)
 
 
 def camera_frame(obs: dict, camera: str) -> np.ndarray:
@@ -46,8 +42,6 @@ def policy_observation(obs: dict, prompt: str) -> dict:
         "prompt": prompt,
     }
 
-
-from utils.jsonable import scalar_bool  # noqa: E402  (kept as a public name)
 
 def evaluate(args) -> tuple[int, int]:
     policy = WebsocketClientPolicy(host=args.host, port=args.port)

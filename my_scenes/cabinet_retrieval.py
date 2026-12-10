@@ -37,16 +37,14 @@ from mani_skill.envs.sapien_env import BaseEnv
 from mani_skill.sensors.camera import CameraConfig
 from mani_skill.utils import sapien_utils
 from mani_skill.utils.registration import register_env
-from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Actor, Pose
 
 from utils.robocasa_utils import (
     parking_pose,
     load_objaverse_actor,
-    require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, load_pinned_kitchen, restore_fetch_rest
+from utils.scene_utils import load_pinned_kitchen, restore_fetch_rest
 
 #: Keys `get_state_dict` adds beyond the simulator state. One place, so the state
 #: tests and the implementation cannot drift apart.
