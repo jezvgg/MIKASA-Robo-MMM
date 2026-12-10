@@ -32,28 +32,24 @@ uv run python -m planners.myrobocasa_takeit_planner --help
 | `MikasaSameDrawer-v0` | `same_drawer_planner` | `pd_joint_pos` |
 | `MikasaDepthRecall-v1` | `depth_recall_v1_planner` | `pd_joint_pos` |
 
-Запуск одного сида. У задач закреплённого набора профиля нет собственного CLI —
-их гоняет `scripts/collection_episode.py`:
+Запуск одного сида. У каждого планировщика один и тот же CLI (реестр задач —
+`utils/task_registry.py`, общий раннер — `planners/runner.py`):
 
 ```bash
-PYTHONPATH=. MS_ASSET_DIR=$PWD/.venv-sim/maniskill-assets \
-  .venv-sim/bin/python scripts/collection_episode.py season_dish 435
+MS_ASSET_DIR=$HOME/.maniskill PYTHONPATH=. \
+  .venv/bin/python -m planners.season_dish_planner --seed 435 --no-video
+.venv/bin/python -m planners.season_dish_planner --list-tasks   # все 9 задач
 ```
 
-Legacy-сцены (`MyRoboCasa*`) сохранили собственные `__main__`:
+`--help` печатает общий набор флагов (`--seed`, `--scene-idx`, `--control-mode`,
+`--obs-mode`, `--sim-backend`, `--render-mode`, `--video-dir`, `--trajectory-out`,
+`--log-dir`, `--max-steps`, `--assisted-grasp/--no-assisted-grasp`, `--ik-backend`,
+`--ik-chain`, `--blind`, `--debug`, `--info`, `--json`). Коды выхода: `0` success,
+`1` missed, `2` usage, `3` error, `4` no_plan, `5` truncated.
 
-```bash
-uv run python -m planners.myrobocasa_takeit_planner \
-  --seed 3 --no-video --log-dir runs/planner_logs
-```
-
-Полный список аргументов конкретного планировщика:
-
-```bash
-uv run python -m planners.<planner_module> --help
-```
-
-Standalone-скрипты имеют разный формат выходных данных. Для единых sweep, HDF5-траекторий и текстовых trace используйте `utils.test_planner`.
+`scripts/collection_episode.py` запускает тот же план через профиль сбора (включая
+waypoint/execution noise), поэтому это единственный способ воспроизвести
+опубликованные эпизоды; для sweep'ов по seed'ам — `utils.test_planner --task <key>`.
 
 ## Валидация на 100 сидах
 
