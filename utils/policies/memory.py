@@ -1,6 +1,8 @@
 """Causal, episode-bounded RoboMME memory. No per-frame files are written."""
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 
@@ -41,6 +43,11 @@ class CausalMemory:
         from mme_vla_suite.shared.mem_buffer import MemoryBuffer
 
         max_steps = max(episode.length for episode in source.episodes)
+        # Rollouts may run longer than any recorded demonstration; the buffer must
+        # then hold more frames than the training corpus ever needed.
+        override = os.environ.get("MME_MEMORY_MAX_STEPS")
+        if override:
+            max_steps = max(max_steps, int(override))
         # Conservative estimate: BF16 features, FP32 positional arrays, uint8
         # base-camera pixels and a factor of two for transient encoding arrays.
         estimated = max_steps * (84 * 2048 * 2 + 84 * 768 * 4 + 256 * 256 * 3 + 48) * 2
@@ -61,16 +68,52 @@ class CausalMemory:
         self.frame = -1
         self.ingested = 0
         self.resets = 0
+        self._staged: dict[int, dict] = {}
+        self._staged_episode = None
+        self.staged_frames = 0
         self.estimated_max_ram_bytes = estimated
+
+    def stage(self, episode: int, frames, images, states):
+        """Pre-encode a run of consecutive frames without committing any of them.
+
+        The frozen encoder is stateless, and neither the per-frame history nor the
+        token-drop heap is touched here, so nothing becomes visible to ``gather``
+        until ``ingest`` commits the frame in order. This lets the loader pay one
+        device round trip per batch instead of one per sample.
+        """
+        frames = list(frames)
+        if not frames:
+            return
+        if frames != list(range(frames[0], frames[0] + len(frames))):
+            raise ValueError(
+                f"staged memory frames must be consecutive: {frames[0]}..{frames[-1]}")
+        if not hasattr(self.buffer, "encode_frames"):
+            return
+        encoded = self.buffer.encode_frames(images, states, frames)
+        if self._staged_episode != episode:
+            self._staged = {}
+            self._staged_episode = episode
+        for frame, features in zip(frames, encoded):
+            self._staged[frame] = features
+        self.staged_frames += len(frames)
+
+    def clear_staged(self):
+        self._staged = {}
+        self._staged_episode = None
 
     def ingest(self, episode: int, frame: int, image: np.ndarray, state: np.ndarray):
         if episode != self.episode or (frame == 0 and self.frame != -1):
             self.buffer.clear()
             self.episode, self.frame = episode, -1
             self.resets += 1
+            self.clear_staged()
         if frame != self.frame + 1:
             raise ValueError(f"non-causal memory access: episode={episode}, frame={frame}, previous={self.frame}")
-        self.buffer.add_buffer(image[None, None], state[None], [frame])
+        staged = self._staged.pop(frame, None) if self._staged_episode == episode else None
+        if staged is None:
+            self.buffer.add_buffer(image[None, None], state[None], [frame])
+        else:
+            self.buffer.commit_frame(frame, staged)
         self.frame = frame
         self.ingested += 1
 

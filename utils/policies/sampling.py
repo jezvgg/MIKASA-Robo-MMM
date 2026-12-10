@@ -8,16 +8,20 @@ class DiagnosticSampler:
     """Tiny explicit sample, balanced across tasks, chronological within episodes.
 
     This is deliberately NOT an epoch. It lets even three optimizer steps see
-    both datasets without requiring memory access to unseen earlier frames.
+    the corpus without requiring memory access to unseen earlier frames. When
+    there are fewer anchors than tasks (the paper fixes three smoke steps), the
+    leading tasks in ``source.tasks`` are covered and the rest are skipped.
     """
     def __init__(self, source, anchors: int):
-        if anchors < len(source.tasks):
-            raise ValueError("diagnostic needs at least one anchor per task")
+        if anchors < 1:
+            raise ValueError("diagnostic needs at least one anchor")
         self.indices = []
         for task_index, task in enumerate(source.tasks):
+            count = anchors // len(source.tasks) + (task_index < anchors % len(source.tasks))
+            if count < 1:
+                continue
             episode = next(e for e in source.episodes if e.task == task)
             start = int(source.ends[episode.global_index - 1]) if episode.global_index else 0
-            count = anchors // len(source.tasks) + (task_index < anchors % len(source.tasks))
             end = int(source.ends[episode.global_index])
             if start + count > end:
                 raise ValueError("diagnostic exceeds first episode length")

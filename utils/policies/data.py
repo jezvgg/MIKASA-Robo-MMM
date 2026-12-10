@@ -12,11 +12,13 @@ from dataclasses import dataclass
 from functools import lru_cache
 import json
 from pathlib import Path
+import threading
 
 import numpy as np
 
 CAMERAS = ("left_base_camera_link", "fetch_hand", "right_base_camera_link")
-TASKS = ("takeitback", "veggie")
+# Multitask corpus: one policy over every exported task folder in the dataset root.
+TASKS = ("cabinetsearch", "depthrecall", "samedrawer", "seasondish", "takeitback", "veggie")
 STATE_DIM = 12
 ACTION_DIM = 13
 FPS = 10
@@ -43,6 +45,7 @@ class FetchDataset:
             raise ValueError("tasks must be nonempty and unique")
         self.info = {}
         self.instructions = {}
+        self._locks: dict[str, threading.Lock] = {}
         self.episodes = []
         self.ends = []
         total = 0
@@ -58,16 +61,29 @@ class FetchDataset:
                 if f"observation.images.{camera}" not in info["features"]:
                     raise ValueError(f"{task}: missing {camera}")
             self.info[task] = info
-            table = pq.read_table(base / "meta/tasks.parquet").to_pandas()
-            if "task_index" not in table:
-                raise ValueError(f"{task}: missing task_index")
-            text_columns = [c for c in table.columns if c != "task_index"]
-            for index, row in table.iterrows():
-                text = str(row[text_columns[0]]) if text_columns else str(index)
-                self.instructions[(task, int(row.task_index))] = text
+            tasks_path = base / "meta/tasks.parquet"
+            if tasks_path.exists():
+                table = pq.read_table(tasks_path).to_pandas()
+                if "task_index" not in table:
+                    raise ValueError(f"{task}: missing task_index")
+                text_columns = [c for c in table.columns if c != "task_index"]
+                for index, row in table.iterrows():
+                    text = str(row[text_columns[0]]) if text_columns else str(index)
+                    self.instructions[(task, int(row.task_index))] = text
+            else:
+                for line in (base / "meta/tasks.jsonl").read_text().splitlines():
+                    if line.strip():
+                        record = json.loads(line)
+                        self.instructions[(task, int(record["task_index"]))] = str(record["task"])
             rows = []
-            for path in sorted((base / "meta/episodes").rglob("*.parquet")):
-                rows.extend(pq.read_table(path).to_pylist())
+            episode_dir = base / "meta/episodes"
+            if episode_dir.exists():
+                for path in sorted(episode_dir.rglob("*.parquet")):
+                    rows.extend(pq.read_table(path).to_pylist())
+            else:
+                for line in (base / "meta/episodes.jsonl").read_text().splitlines():
+                    if line.strip():
+                        rows.append(json.loads(line))
             rows.sort(key=lambda row: int(row["episode_index"]))
             if len(rows) != info["total_episodes"]:
                 raise ValueError(f"{task}: episode count mismatch")
@@ -95,18 +111,33 @@ class FetchDataset:
 
     def data_path(self, episode: Episode) -> Path:
         row = episode.metadata
-        relative = self.info[episode.task]["data_path"].format(
-            chunk_index=row["data/chunk_index"], file_index=row["data/file_index"]
-        )
+        info = self.info[episode.task]
+        pattern = info["data_path"]
+        if "chunk_index" in pattern:
+            relative = pattern.format(
+                chunk_index=row["data/chunk_index"], file_index=row["data/file_index"]
+            )
+        else:
+            # LeRobot v2.0 layout: one parquet per episode inside a chunk directory.
+            chunk = episode.source_index // int(info.get("chunks_size", 1000))
+            relative = pattern.format(episode_chunk=chunk, episode_index=episode.source_index)
         return self.root / episode.task / relative
 
     def video_path(self, episode: Episode, camera: str) -> Path:
         key = f"observation.images.{camera}"
         row = episode.metadata
-        relative = self.info[episode.task]["video_path"].format(
-            video_key=key, chunk_index=row[f"videos/{key}/chunk_index"],
-            file_index=row[f"videos/{key}/file_index"],
-        )
+        info = self.info[episode.task]
+        pattern = info["video_path"]
+        if f"videos/{key}/chunk_index" in row:
+            relative = pattern.format(
+                video_key=key, chunk_index=row[f"videos/{key}/chunk_index"],
+                file_index=row[f"videos/{key}/file_index"],
+            )
+        else:
+            chunk = episode.source_index // int(info.get("chunks_size", 1000))
+            relative = pattern.format(
+                video_key=key, episode_chunk=chunk, episode_index=episode.source_index
+            )
         return self.root / episode.task / relative
 
     @lru_cache(maxsize=8)
@@ -125,34 +156,67 @@ class FetchDataset:
             raise ValueError("episode frames must be in chronological order")
         return rows
 
-    @lru_cache(maxsize=6)
+    @lru_cache(maxsize=256)
     def decoder(self, path: str):
         from torchcodec.decoders import VideoDecoder
 
         return VideoDecoder(path, device="cpu", num_ffmpeg_threads=1)
 
+    def decoder_lock(self, path: str):
+        lock = self._locks.get(path)
+        if lock is None:
+            lock = self._locks.setdefault(path, threading.Lock())
+        return lock
+
+    @lru_cache(maxsize=8)
+    def episode_arrays(self, global_episode: int):
+        """Float32 views of an episode's actions/states, converted once."""
+        rows = self.episode_rows(global_episode)
+        return (np.asarray(rows["action"], dtype=np.float32),
+                np.asarray(rows["observation.state"], dtype=np.float32),
+                np.asarray(rows["task_index"], dtype=np.int32))
+
+    def images(self, episode: Episode, frames: list) -> dict:
+        """Decode a run of frames of one episode in one pass per camera."""
+        result = {}
+        for camera in CAMERAS:
+            key = f"observation.images.{camera}"
+            offset = float(episode.metadata.get(f"videos/{key}/from_timestamp", 0.0))
+            video_frames = [int(round(offset * FPS)) + frame for frame in frames]
+            path = str(self.video_path(episode, camera))
+            decoder = self.decoder(path)
+            with self.decoder_lock(path):
+                batch = decoder.get_frames_at(video_frames)
+            result[camera] = batch.data.permute(0, 2, 3, 1).numpy()
+        return result
+
     def image(self, episode: Episode, frame: int, camera: str) -> np.ndarray:
         key = f"observation.images.{camera}"
-        offset = float(episode.metadata[f"videos/{key}/from_timestamp"])
+        offset = float(episode.metadata.get(f"videos/{key}/from_timestamp", 0.0))
         video_frame = int(round(offset * FPS)) + frame
-        tensor = self.decoder(str(self.video_path(episode, camera))).get_frame_at(video_frame).data
+        path = str(self.video_path(episode, camera))
+        decoder = self.decoder(path)
+        # torchcodec decoders are not thread-safe; the prefetch pool shares them
+        # for consecutive frames of one episode, so serialize per video file.
+        with self.decoder_lock(path):
+            tensor = decoder.get_frame_at(video_frame).data
         return tensor.permute(1, 2, 0).numpy().copy()
 
     def sample(self, index: int, horizon: int, *, images: bool = True) -> dict:
         if horizon < 1:
             raise ValueError("horizon must be positive")
         episode, frame = self.locate(index)
-        rows = self.episode_rows(episode.global_index)
+        actions_table, states_table, tasks_table = self.episode_arrays(episode.global_index)
         indices = np.minimum(np.arange(frame, frame + horizon), episode.length - 1)
-        actions = np.asarray(rows["action"], dtype=np.float32)[indices]
-        state = np.asarray(rows["observation.state"][frame], dtype=np.float32)
+        actions = actions_table[indices]
+        state = states_table[frame]
         if state.shape != (STATE_DIM,) or actions.shape != (horizon, ACTION_DIM):
             raise ValueError("invalid Fetch sample shapes")
         if not np.isfinite(state).all() or not np.isfinite(actions).all():
             raise ValueError("non-finite Fetch training sample")
         sample = {
             "state": state, "actions": actions,
-            "prompt": self.instructions[(episode.task, int(rows["task_index"][frame]))],
+            "prompt": self.instructions[(episode.task, int(tasks_table[frame]))],
             "episode_index": episode.global_index, "frame_index": frame,
             "task": episode.task,
         }
