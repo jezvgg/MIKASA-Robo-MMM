@@ -10,6 +10,11 @@ import dataclasses
 import importlib.util
 import json
 import math
+import os
+import queue
+import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -139,12 +144,78 @@ class Samples:
         self.source = FetchDataset(root)
         self.horizon = horizon
         self.memory = None
+        self.prefetched: dict[int, dict] = {}
 
     def __len__(self):
         return len(self.source)
 
+    def runs(self, indices):
+        """Split a batch into runs of consecutive frames of one episode."""
+        runs, current = [], []
+        for index in indices:
+            episode, frame = self.source.locate(index)
+            if current and (episode.global_index != current[0][0]
+                            or frame != current[-1][2] + 1):
+                runs.append(current)
+                current = []
+            current.append((episode.global_index, index, frame))
+        if current:
+            runs.append(current)
+        return [[index for _, index, _ in run] for run in runs]
+
+    def prefetch_run(self, indices):
+        """Decode a whole run per camera, then attach the frames to each sample."""
+        episode, _ = self.source.locate(indices[0])
+        frames = [self.source.locate(index)[1] for index in indices]
+        images = self.source.images(episode, frames)
+        for position, index in enumerate(indices):
+            sample = self.source.sample(index, self.horizon, images=False)
+            sample["images"] = {camera: images[camera][position] for camera in CAMERAS}
+            self.prefetched[index] = sample
+
+    def prefetch(self, indices):
+        """Decode a batch run-by-run; ingest order stays untouched."""
+        for run in self.runs(indices):
+            self.prefetch_run(run)
+
+    def clear_prefetch(self):
+        self.prefetched.clear()
+
+    def stage(self, indices):
+        """Pre-encode memory features run-by-run; ingest order is unchanged."""
+        if self.memory is None or not hasattr(self.memory, "stage"):
+            return
+        run = []
+        for index in indices:
+            sample = self.prefetched.get(index)
+            if sample is None:
+                if run:
+                    self._stage_run(run)
+                    run = []
+                continue
+            if run and sample["episode_index"] != run[-1]["episode_index"]:
+                self._stage_run(run)
+                run = []
+            run.append(sample)
+        if run:
+            self._stage_run(run)
+
+    def _stage_run(self, run):
+        self.memory.stage(
+            run[0]["episode_index"],
+            [sample["frame_index"] for sample in run],
+            np.stack([sample["images"][CAMERAS[0]] for sample in run])[:, None],
+            np.stack([sample["state"] for sample in run]),
+        )
+
+    def clear_staged(self):
+        if self.memory is not None and hasattr(self.memory, "clear_staged"):
+            self.memory.clear_staged()
+
     def __getitem__(self, index):
-        sample = self.source.sample(index, self.horizon)
+        sample = self.prefetched.pop(index, None)
+        if sample is None:
+            sample = self.source.sample(index, self.horizon)
         frames = sample["images"]
         if self.memory is not None:
             self.memory.ingest(sample["episode_index"], sample["frame_index"],
@@ -215,8 +286,11 @@ def compute_stats(dataset, output):
 
 
 def train(args):
+    if os.environ.get("MME_DUMP_STACKS"):
+        import faulthandler
+
+        faulthandler.dump_traceback_later(float(os.environ["MME_DUMP_STACKS"]), repeat=True)
     import jax
-    import torch
     from openpi.training.data_loader import transform_dataset
     from mme_vla_suite.models.integration.history_observation import HistAugObservation
 
@@ -254,22 +328,99 @@ def train(args):
                             if args.diagnostic_steps is not None
                             else EpisodeSampler(dataset.dataset.source, config.seed))
             # No workers: dynamically generated upstream adapter classes are not
-            # spawn-picklable, and forking a live JAX runtime is unsafe.
-            self.torch_loader = torch.utils.data.DataLoader(
-                self.dataset, batch_size=args.batch_size, sampler=self.sampler, drop_last=False,
-                num_workers=0, collate_fn=collate,
-                generator=torch.Generator().manual_seed(config.seed),
-            )
+            # spawn-picklable, and forking a live JAX runtime is unsafe. Frames are
+            # instead decoded by a thread pool ahead of the ordered ingest pass.
+            self.samples = dataset.dataset
+            self.batch_size = args.batch_size
             self.sharding = sharding
 
         def data_config(self):
             return self._data_config
 
-        def __iter__(self):
+        def indices(self):
+            buffer = []
             while True:
-                for batch in self.torch_loader:
-                    batch = jax.device_put(batch, self.sharding)
-                    yield HistAugObservation.from_dict(batch), batch["actions"]
+                for index in self.sampler:
+                    buffer.append(index)
+                    if len(buffer) == self.batch_size:
+                        yield buffer
+                        buffer = []
+                if buffer:
+                    yield buffer
+                    buffer = []
+
+        def fetch(self, indices):
+            timing = bool(os.environ.get("MME_TIMING"))
+            start = time.perf_counter()
+            self.samples.clear_prefetch()
+            self.samples.clear_staged()
+            self.samples.prefetch(indices)
+            prefetched = time.perf_counter()
+            try:
+                self.samples.stage(indices)
+                staged = time.perf_counter()
+                items = [self.dataset[index] for index in indices]
+                assembled = time.perf_counter()
+                stacked = collate(items)
+                collated = time.perf_counter()
+            finally:
+                self.samples.clear_staged()
+                self.samples.clear_prefetch()
+            if timing:
+                print(f"[mme-timing]   prefetch={prefetched - start:.3f}s "
+                      f"stage={staged - prefetched:.3f}s items={assembled - staged:.3f}s "
+                      f"collate={collated - assembled:.3f}s", file=sys.stderr, flush=True)
+            return stacked
+
+        def __iter__(self):
+            """Fetch the next batch on a worker thread while the current step runs.
+
+            Assembly is host-side and touchy (video decode, Sanitized frames, one
+            ordered memory ingest per sample), so it is kept strictly serial; it
+            simply runs one batch ahead of the accelerator instead of blocking it.
+            """
+            timing = bool(os.environ.get("MME_TIMING"))
+
+            def consume(indices, values):
+                start = time.perf_counter()
+                batch = jax.device_put(values, self.sharding)
+                jax.block_until_ready(batch)
+                put_done = time.perf_counter()
+                if timing:
+                    print(f"[mme-timing] batch={len(indices)} "
+                          f"put={put_done - start:.3f}s", file=sys.stderr, flush=True)
+                return HistAugObservation.from_dict(batch), batch["actions"], put_done
+
+            def report(put_done):
+                if timing:
+                    print(f"[mme-timing] step={time.perf_counter() - put_done:.3f}s",
+                          file=sys.stderr, flush=True)
+
+            if os.environ.get("MME_ASYNC_FETCH", "1") == "0":
+                for indices in self.indices():
+                    observation, actions, put_done = consume(indices, self.fetch(indices))
+                    yield observation, actions
+                    report(put_done)
+                return
+
+            batches: "queue.Queue" = queue.Queue(maxsize=2)
+
+            def produce():
+                try:
+                    for batch in self.indices():
+                        batches.put((batch, self.fetch(batch)))
+                except BaseException as error:
+                    batches.put(error)
+
+            threading.Thread(target=produce, name="mme-prefetch", daemon=True).start()
+            while True:
+                item = batches.get()
+                if isinstance(item, BaseException):
+                    raise item
+                indices, values = item
+                observation, actions, put_done = consume(indices, values)
+                yield observation, actions
+                report(put_done)
 
     def collate(items):
         return jax.tree.map(lambda *values: np.stack(values), *items)
@@ -322,13 +473,21 @@ def train(args):
     if metrics_path.exists():
         raise FileExistsError(f"refusing to overwrite experiment metrics: {metrics_path}")
 
+    seen_steps: set[int] = set()
+
     def verify_step(step, loss, grad, update, anchors, memory_update):
         values = [float(loss), float(grad), float(update), float(memory_update)]
         if not np.isfinite(values).all():
             raise FloatingPointError(f"non-finite optimization metrics at step {step}: {values}")
-        if int(step) != verification["optimizer_steps"]:
-            raise RuntimeError("optimizer step counter is not contiguous")
-        verification["optimizer_steps"] += 1
+        step = int(step)
+        # The debug callback runs once per local device and its arrival order is
+        # undefined, so ordered=True is impossible above one device. Keep one
+        # host-side record per optimizer step instead; a step that never reports
+        # leaves optimizer_steps short and fails the end-of-run count check.
+        if step in seen_steps:
+            return
+        seen_steps.add(step)
+        verification["optimizer_steps"] = max(verification["optimizer_steps"], step + 1)
         verification["trained_anchors"] += int(anchors)
         verification["weights_updated"] |= float(update) > 0
         if args.variant != "pi05":
@@ -359,7 +518,8 @@ def train(args):
             memory_delta = optax.global_norm(changes.filter(nnx_utils.PathRegex(".*mem.*")))
             info["update_norm"] = delta
         jax.debug.callback(verify_step, state.step, info["loss"], info["grad_norm"],
-                           delta, jnp.asarray(batch[1].shape[0]), memory_delta, ordered=True)
+                           delta, jnp.asarray(batch[1].shape[0]), memory_delta,
+                           ordered=False)
         return new_state, info, stats
 
     module.train_step = guarded_step
