@@ -7,6 +7,7 @@ import argparse
 from openpi.policies.policy_config import create_trained_policy
 from openpi.serving.websocket_policy_server import WebsocketPolicyServer
 
+from utils.policy_contract import policy_metadata
 from utils.openpi_fetch import make_train_config
 
 
@@ -31,11 +32,13 @@ def main() -> None:
         lora=args.lora,
     )
     policy = create_trained_policy(config, args.checkpoint)
+    # collection.client refuses a server whose mikasa_data block does not match this contract
+    metadata = {**(policy.metadata or {}), "mikasa_data": policy_metadata()}
     server = WebsocketPolicyServer(
         policy=policy,
         host=args.host,
         port=args.port,
-        metadata=policy.metadata,
+        metadata=metadata,
     )
     print(f"serving {args.checkpoint} on port {args.port}", flush=True)
     server.serve_forever()

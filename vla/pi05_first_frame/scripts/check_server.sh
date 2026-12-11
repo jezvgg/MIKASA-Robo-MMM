@@ -10,21 +10,13 @@ mkdir -p "$OUT"
 
 echo "== GPUs (pick free ones with CUDA_VISIBLE_DEVICES)"
 nvidia-smi --query-gpu=index,name,driver_version,memory.used,memory.total,utilization.gpu --format=csv
-if command -v qd-gpucheck >/dev/null 2>&1; then
-  echo "== qd-gpucheck (can this node render?)"
-  qd-gpucheck | tee "$OUT/qd-gpucheck.log" | grep -E '"verdict"' || true
-  if grep -q '"wedged"' "$OUT/qd-gpucheck.log"; then
-    echo "this node cannot render; ask the owner to restart the job on another node" >&2; exit 1
-  fi
-fi
-
 echo "== openpi venv: JAX"
 "$OPENPI_DIR/.venv/bin/python" -c "import jax; print(jax.__version__, jax.devices())"
 
 echo "== simulator venv: torch CUDA (sapien_cuda hands camera images to torch on the GPU)"
 "$SIM_VENV/bin/python" -c "import torch; print(torch.__version__, 'cuda', torch.cuda.is_available()); assert torch.cuda.is_available()"
 
-if [[ ! -f "$PI05_WORK/assets/samedrawer/nurtayev-d/samedrawer-1000ep/norm_stats.json" ]]; then
+if [[ ! -f "$PI05_WORK/assets/samedrawer/MIKASA-Robo-MMM/MIKASA-Robo-MMM/norm_stats.json" ]]; then
   echo "== norm stats (once per server, ~1 min)"
   "$OPENPI_DIR/.venv/bin/python" -m mikasa_pi05 norm-stats pi05_sd_ff_4xh100 2>&1 | grep -E 'frames in|q01==q99'
 fi

@@ -32,6 +32,7 @@ import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
+from utils.logging_utils import NullPlannerLogger
 from utils.task_registry import TASKS, TaskSpec, spec as resolve_spec
 
 EXIT_SUCCESS = 0
@@ -50,7 +51,6 @@ EXIT_CODES = {
     "no_plan": EXIT_NO_PLAN,
     "truncated": EXIT_TRUNCATED,
     "error": EXIT_ERROR,
-    "non_replayable": EXIT_ERROR,
 }
 
 
@@ -62,82 +62,6 @@ class BuiltEnv:
     base: object
 
 
-class NullPlannerLogger:
-    """`PlannerLogger`'s event/observer host without files.
-
-    The legacy planners call ``env.add_step_observer``, ``env.remove_step_observer``
-    and ``env.log_event`` on the env they are handed. Those methods lived on the
-    old scene base class; today only `PlannerLogger` provides them, so a planner
-    started without ``--log-dir`` died with ``AttributeError`` (measured on
-    ``MyRoboCasa_TakeItBack-v1`` and ``MyRoboCasa_FridgeVeggies-v1``, seed 400:
-    ``'MyRoboCasaSceneTakeItBack' object has no attribute 'remove_step_observer'``).
-    This wrapper is the same protocol, no files: observers run every step,
-    events print the way ``collection_episode`` prints them.
-    """
-
-    def __init__(self, env):
-        self.env = env
-        self._step = 0
-        #: Steps across resets: a planner that resets at the end (the legacy
-        #: `planning()` does) would otherwise report the episode's length as 0.
-        self.total_steps = 0
-        self._step_observers = []
-
-    def __getattr__(self, name):
-        return getattr(self.env, name)
-
-    @property
-    def unwrapped(self):
-        return self.env.unwrapped
-
-    def add_step_observer(self, callback):
-        self._step_observers.append(callback)
-        return callback
-
-    def remove_step_observer(self, callback):
-        self._step_observers.remove(callback)
-
-    # The rest of `PlannerLogger`'s planner-facing API, without files. The legacy
-    # planners do not distinguish "logging requested" from "logging available".
-    def track_object(self, handle, name):
-        return None
-
-    def track_task_actors(self, task, names=None):
-        return {}
-
-    def log_motion(self, stage, fn, *args, **kwargs):
-        return fn(*args, **kwargs)
-
-    def record_episode_spec(self, spec):
-        return None
-
-    def finish(self):
-        return None
-
-    def log_event(self, event, message="", **extra):
-        import numpy as np
-
-        step = int(np.asarray(self.env.unwrapped.elapsed_steps).reshape(-1)[0])
-        tail = " ".join(f"{k}={v}" for k, v in extra.items())
-        print(f"[event] step={step} {event} {message} {tail}".rstrip(), flush=True)
-        return {"step": step, "event": event, "message": message, **extra}
-
-    def step(self, action):
-        self._step += 1
-        self.total_steps += 1
-        out = self.env.step(action)
-        for observer in tuple(self._step_observers):
-            observer()
-        return out
-
-    def reset(self, *args, **kwargs):
-        self._step = 0
-        return self.env.reset(*args, **kwargs)
-
-    def close(self):
-        return self.env.close()
-
-
 def add_common_args(parser: argparse.ArgumentParser, spec: TaskSpec) -> argparse.ArgumentParser:
     """The shared flag set. Every planner gets exactly this, via `main`."""
     parser.add_argument("--seed", type=int, default=spec.seed,
@@ -145,8 +69,8 @@ def add_common_args(parser: argparse.ArgumentParser, spec: TaskSpec) -> argparse
     parser.add_argument("--scene-idx", type=int, default=None,
                         help="pin the kitchen; omitted keeps the task's default"
                              + (" (this env ignores it)" if not spec.accepts_scene_idx() else ""))
-    parser.add_argument("--control-mode", default=None, choices=("pd_joint_pos", "pd_joint_delta_pos"),
-                        help="override the task's control mode")
+    parser.add_argument("--control-mode", default=None, choices=("pd_joint_pos",),
+                        help="override the task's control mode (every planner needs pd_joint_pos)")
     parser.add_argument("--obs-mode", default=None, choices=("state", "rgb", "rgbd", "sensors"),
                         help="observation mode (default: the task's, state; rgb when recording)")
     parser.add_argument("--sim-backend", default=None, choices=("cpu", "gpu"),

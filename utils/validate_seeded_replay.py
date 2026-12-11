@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import h5py
-import numpy as np
 
 import my_scenes  # noqa: F401  (registration side effects)
 from mani_skill.utils.wrappers.record import RecordEpisode
@@ -32,7 +31,6 @@ from utils.test_planner import (
     accepts_scene_idx,
     classify_result,
     load_planner,
-    planner_module_name,
 )
 
 
@@ -45,7 +43,6 @@ class PlannerCase:
 
 
 PLANNER_CASES = (
-    PlannerCase("MyRoboCasa-v1", "myrobocasa_planner", "pd_joint_pos", True),
     PlannerCase(
         "MyRoboCasa_TakeItBack-v1",
         "myrobocasa_takeit_planner",
@@ -59,23 +56,9 @@ PLANNER_CASES = (
         True,
     ),
     PlannerCase("MikasaSeasonDish-v0", "season_dish_planner", "pd_joint_pos"),
-    PlannerCase("MikasaWaterPlants-v0", "water_plants_planner", "pd_joint_pos"),
-    PlannerCase(
-        "MikasaCabinetRetrieval-v0", "cabinet_retrieval_planner", "pd_joint_pos"
-    ),
     PlannerCase("MikasaCabinetSearch5-v0", "cabinet_search_planner", "pd_joint_pos"),
     PlannerCase("MikasaDepthRecall-v1", "depth_recall_v1_planner", "pd_joint_pos"),
 )
-
-
-def _bool(value: Any) -> bool:
-    if isinstance(value, (list, tuple, np.ndarray)) and np.size(value) == 1:
-        value = np.asarray(value).reshape(-1)[0]
-    if hasattr(value, "detach"):
-        value = value.detach().cpu()
-    if hasattr(value, "item"):
-        value = value.item()
-    return bool(value)
 
 
 def _env_kwargs(args, case: PlannerCase) -> dict[str, Any]:

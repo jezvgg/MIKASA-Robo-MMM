@@ -4,7 +4,7 @@
 папку (`~/mikasa-pi05`), из GitHub и Hugging Face. Подробности о самой модели — в [README](README.md).
 
 **Что получится.** pi0.5 (openpi, JAX) дообучается на 1000 эпизодах OpenSameDrawer
-(`nurtayev-d/samedrawer-1000ep`). Модель получает 4 картинки: три текущие камеры и первый кадр эпизода.
+(`MIKASA-Robo-MMM/MIKASA-Robo-MMM`, папка `samedrawer/`). Модель получает 4 картинки: три текущие камеры и первый кадр эпизода.
 Во время обучения каждые 1000 шагов пишется SR на 20 отдельных сидах. В конце — SR на 100
 валидационных сидах и контрольный прогон, где вместо первого кадра подаётся чёрная картинка.
 Ожидается SR > 80%.
@@ -22,7 +22,8 @@
 ## 2. Код и проверка доступа (2 минуты)
 
 ```bash
-git clone -b feat/pi05-first-frame-samedrawer https://github.com/pa40l/MIKASA-Robo-MMM.git ~/mikasa-pi05/MIKASA-Robo-MMM
+git clone https://github.com/jezvgg/MIKASA-Robo-MMM.git ~/mikasa-pi05/MIKASA-Robo-MMM
+cd ~/mikasa-pi05/MIKASA-Robo-MMM && git submodule update --init
 ~/mikasa-pi05/MIKASA-Robo-MMM/vla/pi05_first_frame/scripts/setup_server.sh preflight
 ```
 
@@ -126,7 +127,7 @@ python3 $REPO_DIR/vla/pi05_first_frame/scripts/collect_results.py run1
 |---|---|
 | установка обрывается на загрузке пакета (`timed out`) | запустить установку ещё раз: она продолжит; можно увеличить `UV_HTTP_TIMEOUT` (по умолчанию 600) |
 | `No Vulkan driver renders on the NVIDIA GPU` | в контейнере нет `graphics` в `NVIDIA_DRIVER_CAPABILITIES`; без этого симулятор не рисует |
-| SAPIEN висит на первом кадре или `vk::DeviceLostError` | нода не умеет рисовать; на кластерах с `qd-gpucheck` проверить им и перейти на другую ноду |
+| SAPIEN висит на первом кадре или `vk::DeviceLostError` | нода не умеет рисовать; перейти на другую ноду |
 | `torch ... cannot use CUDA with this driver` | установить заново шаг `sim`: `setup_server.sh sim` (выбирает сборку torch под драйвер) |
 | `Simulator differs from the one that recorded the dataset` | окружение симулятора не то; переустановить шаг `sim`, не ставить `mani_skill` вручную |
 | в отчёте `training FAILED` и `RESOURCE_EXHAUSTED` | не хватило памяти GPU; запустить с `TRAIN_ARGS="--batch-size 64"` и написать нам |

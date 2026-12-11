@@ -3,21 +3,21 @@
 # No root, no apt: all files go under $PI05_WORK (default ~/mikasa-pi05). Idempotent; re-run
 # after a failure. Steps can be run alone: setup_server.sh [step ...]
 #
-# First time:
-#   git clone -b feat/pi05-first-frame-samedrawer https://github.com/pa40l/MIKASA-Robo-MMM.git \
-#       ~/mikasa-pi05/MIKASA-Robo-MMM
+# First time (from a clone of this repository; every policy lives in third_party/):
+#   git clone <this repo> ~/mikasa-pi05/MIKASA-Robo-MMM
+#   git -C ~/mikasa-pi05/MIKASA-Robo-MMM submodule update --init third_party/openpi
 #   ~/mikasa-pi05/MIKASA-Robo-MMM/vla/pi05_first_frame/scripts/setup_server.sh preflight
 #   nohup ~/mikasa-pi05/MIKASA-Robo-MMM/vla/pi05_first_frame/scripts/setup_server.sh \
 #       > ~/mikasa-pi05/setup.log 2>&1 < /dev/null &
 #
 #   preflight  GPU, driver, disk, and every download host this setup needs
 #   repo       update this MIKASA-Robo-MMM checkout (git pull --ff-only)
-#   openpi     clone openpi at OPENPI_COMMIT, apply openpi.patch, install the locked
-#              packages, install mikasa_pi05                     -> $OPENPI_DIR (.venv inside)
+#   openpi     apply openpi.patch to the third_party/openpi submodule at OPENPI_COMMIT,
+#              install the locked packages, install mikasa_pi05 -> third_party/openpi (.venv inside)
 #   sim        simulator venv: requirements-sim.txt + torch 2.14.0
 #              for this driver + openpi-client                   -> $SIM_VENV
 #   assets     RoboCasa scenes (haosulab/RoboCasa)               -> $MS_ASSET_DIR
-#   data       nurtayev-d/samedrawer-1000ep at a pinned revision -> $SAMEDRAWER_DATASET_DIR
+#   data       $HF_DATASET ($HF_DATASET_FOLDER) at a pinned revision -> $SAMEDRAWER_DATASET_DIR
 #   weights    pi05_base params + PaliGemma tokenizer            -> $OPENPI_DATA_HOME
 #              from Hugging Face mirrors (pinned revisions), else from gs://; every file must
 #              match weights.sha256, the checksums of the original gs:// files
@@ -34,11 +34,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # vla/pi05_first_frame of this checkout
 PI05_WORK="${PI05_WORK:-$HOME/mikasa-pi05}"
 REPO_DIR="${REPO_DIR:-$(cd "$HERE/../.." && pwd)}"
-OPENPI_URL="${OPENPI_URL:-https://github.com/Physical-Intelligence/openpi.git}"
-OPENPI_DIR="${OPENPI_DIR:-$PI05_WORK/openpi}"
+OPENPI_DIR="${OPENPI_DIR:-$REPO_DIR/third_party/openpi}"
 SIM_VENV="${SIM_VENV:-$PI05_WORK/sim-venv}"
 MS_ASSET_DIR="${MS_ASSET_DIR:-$PI05_WORK/maniskill-assets}"
-SAMEDRAWER_DATASET_DIR="${SAMEDRAWER_DATASET_DIR:-$PI05_WORK/data/samedrawer-1000ep}"
+# The benchmark dataset holds one LeRobot v3.0 folder per task; this run needs `samedrawer`.
+HF_DATASET=MIKASA-Robo-MMM/MIKASA-Robo-MMM
+HF_DATASET_FOLDER=samedrawer
+HF_REVISION=903715888dbfb77a94261882bad0eb1149553652
+SAMEDRAWER_DATASET_DIR="${SAMEDRAWER_DATASET_DIR:-$PI05_WORK/data/$HF_DATASET_FOLDER}"
 OPENPI_DATA_HOME="${OPENPI_DATA_HOME:-$PI05_WORK/openpi-cache}"
 VULKAN_DIR="${VULKAN_DIR:-$PI05_WORK/vulkan}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PI05_WORK/uv-cache}"
@@ -47,10 +50,8 @@ export HF_XET_CHUNK_CACHE_SIZE_BYTES="${HF_XET_CHUNK_CACHE_SIZE_BYTES:-0}"   # n
 export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-600}" UV_HTTP_RETRIES="${UV_HTTP_RETRIES:-10}"
 export UV_CONCURRENT_DOWNLOADS="${UV_CONCURRENT_DOWNLOADS:-4}"
 
-HF_DATASET=nurtayev-d/samedrawer-1000ep
-HF_REVISION=d126ebae7e8aa4217c2a61a5b08214fc75f1bdac
-# sha256 of meta/info.json of the dataset that the configs and norm stats were made for.
-INFO_SHA256=975f8983ab7f7d75a3a812c4bf3701d56e3eedf4b133ba17c6d20ce0cf3d5699
+# sha256 of samedrawer/meta/info.json, the file the configs and norm stats were made for.
+INFO_SHA256=db687642724fcf2d460ed8c89e14b82e224bbbe0a93fd20bc01ca1476c48c29f
 ROBOCASA_URL=https://huggingface.co/datasets/haosulab/RoboCasa/resolve/main/robocasa_dataset.zip
 # Byte-identical Hugging Face copies of gs://openpi-assets/checkpoints/pi05_base/params and
 # gs://big_vision/paligemma_tokenizer.model (verified against weights.sha256 on 2026-10-04).
@@ -95,8 +96,8 @@ step_preflight() {
   reach()   { curl -sS -o /dev/null --max-time 30 "$1" 2>/dev/null; }
   fetch()   { curl -fsSL -r 0-1023 -o /dev/null --max-time 60 "$1" 2>/dev/null; }
   check "package index $(package_index)" curl -fsS -o /dev/null --max-time 30 "$(package_index)/numpy/"
-  check "github.com (code)" git ls-remote https://github.com/Physical-Intelligence/openpi.git HEAD
-  check "huggingface.co + its CDN (dataset)" fetch "https://huggingface.co/datasets/$HF_DATASET/resolve/$HF_REVISION/meta/tasks.parquet"
+  check "openpi submodule (third_party/openpi)" test -f "$OPENPI_DIR/pyproject.toml"
+  check "huggingface.co + its CDN (dataset)" fetch "https://huggingface.co/datasets/$HF_DATASET/resolve/$HF_REVISION/$HF_DATASET_FOLDER/meta/tasks.parquet"
   check "huggingface.co + its CDN (RoboCasa scenes)" fetch "$ROBOCASA_URL"
   check "huggingface.co (pi05_base weights, $WEIGHTS_REPO)" fetch "https://huggingface.co/$WEIGHTS_REPO/resolve/$WEIGHTS_REVISION/params/ocdbt.process_0/d/828bee85475e37c61e1cc19e32d1c5ef"
   check "huggingface.co (PaliGemma tokenizer, $TOKENIZER_REPO)" fetch "https://huggingface.co/$TOKENIZER_REPO/resolve/$TOKENIZER_REVISION/paligemma_tokenizer.model"
@@ -112,7 +113,7 @@ step_preflight() {
   if reach https://api.wandb.ai/; then echo "  ok       api.wandb.ai (optional: training charts)"; else echo "  blocked  api.wandb.ai (optional: training charts)"; fi
   if (( ${#blocked[@]} )); then
     echo
-    echo "Ask the server owner to allow these downloads, then run preflight again:"
+    echo "Open these hosts in the server network, then run preflight again:"
     printf '  - %s\n' "${blocked[@]}"
     return 1
   fi
@@ -134,8 +135,9 @@ step_openpi() {
   local commit
   commit="$(cat "$HERE/OPENPI_COMMIT")"
   log "openpi $commit + openpi.patch -> $OPENPI_DIR"
-  if [[ ! -d "$OPENPI_DIR/.git" ]]; then
-    git clone -q "$OPENPI_URL" "$OPENPI_DIR"
+  if [[ ! -e "$OPENPI_DIR/pyproject.toml" ]]; then
+    echo "$OPENPI_DIR is empty: run 'git -C \"$REPO_DIR\" submodule update --init third_party/openpi' first" >&2
+    exit 1
   fi
   if [[ "$(git -C "$OPENPI_DIR" rev-parse HEAD)" != "$commit" ]]; then
     git -C "$OPENPI_DIR" fetch -q origin "$commit" 2>/dev/null || true
@@ -208,8 +210,10 @@ step_assets() {
 }
 
 step_data() {
-  log "dataset $HF_DATASET@${HF_REVISION:0:7} -> $SAMEDRAWER_DATASET_DIR"
-  local args=(download "$HF_DATASET" --repo-type dataset --revision "$HF_REVISION" --local-dir "$SAMEDRAWER_DATASET_DIR")
+  log "dataset $HF_DATASET/$HF_DATASET_FOLDER@${HF_REVISION:0:7} -> $SAMEDRAWER_DATASET_DIR"
+  # --local-dir keeps the repo path, so the folder lands as <local-dir>/<folder>.
+  local args=(download "$HF_DATASET" --repo-type dataset --revision "$HF_REVISION"
+              --include "$HF_DATASET_FOLDER/*" --local-dir "$(dirname "$SAMEDRAWER_DATASET_DIR")")
   if ! "$SIM_VENV/bin/hf" "${args[@]}" >/dev/null; then
     echo "xet transfer failed; retrying over plain HTTPS"
     HF_HUB_DISABLE_XET=1 "$SIM_VENV/bin/hf" "${args[@]}" >/dev/null

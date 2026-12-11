@@ -16,7 +16,7 @@ import os
 import numpy as np
 import sapien
 
-from planners import cabinet_retrieval_planner as retr
+from planners import cabinet_doors as retr
 from planners.oracle import oracle_depth_recall as dr
 from planners.oracle import ik_chain
 from planners.oracle import oracle_common as common

@@ -6,7 +6,7 @@
 #
 # Stages ($STAGES, default "overfit"; "overfit debug" adds stage 2). A finished stage is skipped,
 # so running the script again continues where it stopped:
-#   0. render check (qd-gpucheck where it exists) and norm stats
+#   0. norm stats
 #   1. overfit (~30 min): pi05_sd_ff_overfit on 4 episodes, one per cue drawer (500 steps), then
 #      - open-loop: predicted vs recorded action chunks on those episodes,
 #      - closed-loop: the simulator on those episodes' seeds.
@@ -97,14 +97,7 @@ EOF
 
 say "debug run on $(hostname); $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | head -1)"
 say "branch $(git -C "$REPO_DIR" rev-parse --short HEAD)"
-if command -v qd-gpucheck >/dev/null 2>&1; then
-  verdict=$(qd-gpucheck 2>&1 | tee "$LOGS/qd-gpucheck.log" | grep -oE '"verdict": *"[a-z]+"' | head -1 || true)
-  say "qd-gpucheck: ${verdict:-unknown}"
-  if [[ "$verdict" == *wedged* ]]; then
-    say "STOP: this node cannot render; ask the owner to restart the job on another node"; exit 1
-  fi
-fi
-if [[ ! -f "$PI05_WORK/assets/samedrawer/nurtayev-d/samedrawer-1000ep/norm_stats.json" ]]; then
+if [[ ! -f "$PI05_WORK/assets/samedrawer/MIKASA-Robo-MMM/MIKASA-Robo-MMM/norm_stats.json" ]]; then
   say "norm stats: computing"
   "$PY" -m mikasa_pi05 norm-stats pi05_sd_ff_4xh100 > "$LOGS/norm-stats.log" 2>&1
 fi

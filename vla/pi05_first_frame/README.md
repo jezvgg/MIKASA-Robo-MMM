@@ -9,7 +9,7 @@ OpenSameDrawer — задача на память. В начале эпизод�
 **Запустить обучение на своей машине:** короткая пошаговая инструкция — [RUN_4XH100.md](RUN_4XH100.md).
 
 - Модель: pi0.5 из openpi (JAX), полный fine-tune от `pi05_base`.
-- Данные: [`nurtayev-d/samedrawer-1000ep`](https://huggingface.co/datasets/nurtayev-d/samedrawer-1000ep), ревизия `d126eba`. Это LeRobot v3.0: 1000 эпизодов, 560 900 кадров, 10 Гц.
+- Данные: [`MIKASA-Robo-MMM/MIKASA-Robo-MMM`](https://huggingface.co/datasets/MIKASA-Robo-MMM/MIKASA-Robo-MMM), папка `samedrawer/`, ревизия `9037158`. Это LeRobot v3.0: 1000 эпизодов, 560 430 кадров, 10 Гц. Остальные задачи набора лежат рядом такими же папками.
 
 ## Как устроено
 
@@ -42,23 +42,25 @@ OpenSameDrawer — задача на память. В начале эпизод�
 - **Ветка начинается от `feat/same-drawer-collection` (`c64a4fd`).** Её отпечаток кода `a39d1c42…` совпадает с тем, под которым записаны набор и валидационные сиды. `eval_samedrawer.py` сверяет отпечатки кода и движка и при расхождении не запускается. Новый код лежит в `vla/`, которая в отпечаток не входит.
 - **Движок — `mani_skill==3.0.0b22` с PyPI**, а не форк `../ManiSkill` из `pyproject.toml`: данные записаны на нём (отпечаток `74ecf1d0…`).
 
-## Сервер лабы (gangway: 1×H100, 100 ГБ, без root, интернет по белому списку)
+## Сервер (1×H100, 100 ГБ, без root, интернет по белому списку)
 
-Все команды выполняются на сервере: сначала `ssh gangway`, потом команды ниже. Длинные шаги запускаются через `nohup`, поэтому переживают разрыв ssh.
+Все команды выполняются на сервере. Длинные шаги запускаются через `nohup`, поэтому переживают разрыв ssh.
 
 **1. Код и проверка доступа (2 минуты).**
 ```bash
-git clone -b feat/pi05-first-frame-samedrawer https://github.com/pa40l/MIKASA-Robo-MMM.git ~/mikasa-pi05/MIKASA-Robo-MMM
+git clone https://github.com/jezvgg/MIKASA-Robo-MMM.git ~/mikasa-pi05/MIKASA-Robo-MMM
+cd ~/mikasa-pi05/MIKASA-Robo-MMM && git submodule update --init
 ~/mikasa-pi05/MIKASA-Robo-MMM/vla/pi05_first_frame/scripts/setup_server.sh preflight
 ```
 Скрипт проверит, открыты ли нужные адреса:
 - зеркало пакетов;
+- сабмодуль `third_party/openpi`;
 - GitHub;
 - Hugging Face и его CDN;
 - копии весов pi05_base и токенизатора на Hugging Face. Оригинал лежит в Google Cloud (storage.googleapis.com), который на сервере закрыт. Копии побайтно совпадают с оригиналом: при загрузке каждый файл сверяется с контрольными суммами `weights.sha256`;
 - download.pytorch.org — только если драйвер старше 580.
 
-Если какой-то адрес закрыт (`BLOCKED`), перешлите владельцу список, который скрипт напечатает в конце, и повторите `preflight`.
+Если какой-то адрес закрыт (`BLOCKED`), откройте к нему доступ в сети сервера и повторите `preflight`.
 
 **2. Установка (~1 час, ~55 ГБ).**
 ```bash
@@ -82,7 +84,7 @@ tail -f ~/mikasa-pi05/logs/setup.log          # выйти: Ctrl+C (устано
 $REPO_DIR/vla/pi05_first_frame/scripts/check_server.sh --base
 ```
 Проверяется по порядку:
-- `qd-gpucheck`: умеет ли нода рисовать. При `wedged` попросите владельца перезапустить джобу;
+- драйвер, GPU и оба venv;
 - тесты;
 - записанные эпизоды в симуляторе (должно быть 2/2);
 - совпадение рендера с набором;
@@ -108,7 +110,7 @@ tail -f ~/mikasa-pi05/logs/debug-report.txt   # короткий отчёт по
 
 По окончании пришлите `~/mikasa-pi05/logs/debug-report.txt`: это короткий текст. Видео эпизодов лежат в `~/mikasa-pi05/results/*/shard-0/videos/`. Скачать их на свой компьютер:
 ```bash
-rsync -av gangway:mikasa-pi05/results/ ./results/
+rsync -av <сервер>:mikasa-pi05/results/ ./results/
 ```
 
 **Диск.** На этих конфигах чекпойнт хранит только веса в bf16 и статистику: ~7 ГБ вместо ~37 ГБ (полный, с оптимизатором). Хранится только последний. Продолжить обучение с такого чекпойнта нельзя, только запускать и оценивать. Своё место: `du -sh ~`.

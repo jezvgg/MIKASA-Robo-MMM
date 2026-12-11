@@ -24,9 +24,9 @@ welded prop did not turn at all).
 
 The drives do not join the hand to the objects directly. A SAPIEN drive switches collision
 between its two bodies off for as long as it exists, enabled or not, and SAPIEN 3.0.3 cannot
-switch it back on (``tools/assisted_grasp_check/drive_collision_test.py``). Built hand -> object,
+switch it back on (measured on the hand-collision probe, 2026-10-23). Built hand -> object,
 the hand never collided with any graspable object, held or not: in CabinetSearch it went
-through the door leaves (``tools/assisted_grasp_check/RESULTS.md``, 2026-10-23). So every object's
+through the door leaves (2026-10-23). So every object's
 drive starts at one shapeless, gravity-free proxy body, and one more drive locks the proxy to the
 hand while something is held; the hand itself is in no drive and collides with everything.
 ``AssistedGraspConfig.hand_collides=False`` (or ``MIKASA_AG_LEGACY_DRIVE=1``) rebuilds the old
@@ -483,8 +483,8 @@ class AssistedGraspTask:
     Which drive (``AssistedGraspConfig.hand_collides``) is the task's: ``HAND_COLLIDES`` on
     the class, or ``gym.make(..., assisted_grasp_hand_collides=...)``. The direct drive
     (False) is the default, the physics the SameDrawer, SeasonDish, TakeItBack and Veggie
-    datasets were recorded with; there the hand never entered a graspable object (RESULTS.md,
-    five episodes per task). CabinetSearch sets True: its hand went through the door leaves.
+    datasets were recorded with; there the hand never entered a graspable object (five
+    episodes per task). CabinetSearch sets True: its hand went through the door leaves.
     The owner's call 2026-10-26: the proxy for CabinetSearch only.
     """
 

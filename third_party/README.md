@@ -1,8 +1,7 @@
 # Third-party training code
 
-Git submodules, each pinned to one commit. The training recipes are the authors'; what we change
-and why is in `vla/TRAINING_DEVIATIONS.md`. Our patches live under `vla/*/patches/` and are applied
-by the setup scripts; the submodules stay at their pins.
+Git submodules, each pinned to one commit. The training recipes are the authors'. Our patches live
+under `vla/*/patches/` and are applied by the setup scripts; the submodules stay at their pins.
 
 | Submodule | Pin | What we use it for |
 |---|---|---|

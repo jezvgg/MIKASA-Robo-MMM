@@ -1,13 +1,9 @@
 """Helpers for building on top of RoboCasa kitchens, with the sharp edges wrapped.
 
-Deliberately imports no task. `docs/review-inherited-code.md` §12 records that
-`my_robocasa_takeitback.py` importing helpers out of `my_robocasa.py` drags an
-unrelated `@register_env` along as an import side effect; a task that wants a
-helper should not have to register a second environment to get one. That is why
-`get_actor_size` and `degree_to_quanterion` live here rather than in the task
-that happened to define them first — §12's "they belong in a non-task module",
-done. `scene_file_imports_no_other_task` in tests/test_task_conventions.py is
-what stops the next one drifting back.
+Deliberately imports no task: a task that wants a helper should not have to
+register a second environment (or drag its module-level code in) to get one.
+That is why `get_actor_size` and `degree_to_quanterion` live here rather than in
+the task that happened to define them first.
 
 Everything here exists because the upstream API has a trap at that spot. Each
 function's docstring names the trap and cites it.
@@ -309,6 +305,7 @@ def load_objaverse_actor(
     body_type: str | None = None,
     visual_decorator=None,
     recolor: dict | None = None,
+    scale: float | None = None,
 ):
     """Load one RoboCasa object at the scale RoboCasa intends it to have.
 
@@ -339,7 +336,7 @@ def load_objaverse_actor(
             body works at `num_envs=1` on CPU and raises the first time anyone runs a
             batch, because `Actor.pose`'s setter asserts a non-static body under GPU
             sim (`structs/actor.py:344-347`). `load_accessory_actor` takes the same
-            argument for the same reason; `MikasaWaterPlants-v0`'s bucket is the
+            argument for the same reason; the retired water-plants task's bucket was the
             objaverse-side case.
         recolor: ``{visual mesh file name: rgba}`` — draw those visual parts in one flat
             colour (e.g. ``{"model_normalized_0.obj": (0.1, 0.8, 0.1, 1)}``). The part's
@@ -348,6 +345,8 @@ def load_objaverse_actor(
             gbuffer.frag); specular, roughness and metallic are kept. Geometry, collision
             and mass are untouched. A name that matches no visual part raises: a typo
             would otherwise leave the object in its own colour silently.
+        scale: override for the registry scale, for a task whose recorded geometry
+            was measured at another size (``1.0`` keeps the native MJCF size).
 
     Returns:
         The built `Actor`.
@@ -360,7 +359,8 @@ def load_objaverse_actor(
         ...     body_type="kinematic")
     """
     path = objaverse_mjcf(category, index)
-    scale = float(getattr(OBJ_CATEGORIES[category]["objaverse"], "scale", 1.0) or 1.0)
+    if scale is None:
+        scale = float(getattr(OBJ_CATEGORIES[category]["objaverse"], "scale", 1.0) or 1.0)
 
     if body_type is None:
         body_type = "dynamic" if dynamic else "static"
@@ -520,9 +520,9 @@ def restore_task_tensor(current, value, device):
 # testable without a GPU or the 3.7 GB asset tree.
 #
 # One deliberate difference: he reads `scene_data[0]["fixture_cfgs"]` once. Doing that
-# here would reintroduce the bug `docs/review-inherited-code.md` §5 names — deriving a
-# position from env 0 silently puts objects inside walls in envs 1..N-1 — so
-# `counter_blockers` takes one env's `fixture_cfgs` and the caller loops.
+# here would put objects inside walls in envs 1..N-1, because it derives a position
+# from env 0 — so `counter_blockers` takes one env's `fixture_cfgs` and the caller
+# loops.
 
 COUNTER_EDGE_INSET = 0.08
 """Metres the usable area is inset from the counter's edges (jezv's `EDGE_INSET`)."""

@@ -3,7 +3,8 @@
 ## Current dataset requirements
 
 `BIBLE.md` and `DATASET_CHECKLIST.md` are the primary requirements (user update,
-2026-09-24). Older 16-item qualification does not establish compliance with the
+2026-09-24); they are kept on disk outside Git, like the other local notes in
+`.gitignore`. Older 16-item qualification does not establish compliance with the
 41-item checklist. Work in this task's existing branch; keep private audits and
 large recordings outside Git. Robot model/controller changes remain prohibited.
 
@@ -81,16 +82,21 @@ This repository is a **fork of ManiSkill 3** repurposed as a **VLA (Vision-Langu
 ### Active (editable) directories
 
 - `my_scenes/`: **Benchmark scene definitions.** Custom `BaseEnv` subclasses registered as Gymnasium environments for the VLA memory benchmark. Each file defines a RoboCasa-based kitchen task with object placement, evaluation logic, reward shaping, and camera configs.
-  - `my_robocasa.py` — `MyRoboCasaScene` (`MyRoboCasa-v1`): base kitchen scene with a Fetch robot, bowl + cup on a counter, and a dense reward for grasping/placing.
-  - `my_robocasa_takeitback.py` — `MyRoboCasaSceneTakeItBack` (`MyRoboCasa_TakeItBack-v1`): extended task requiring the robot to move a cup from counter to sink and back, testing spatial memory.
-  - `water_plants.py` — `WaterPlantsTask` (`MikasaWaterPlants-v0`): remembers which plants were watered while making refill trips.
-  - `depth_recall_v1.py` — `DepthRecallV1Task` (`MikasaDepthRecall-v1`): remembers cabinet-row positions while restoring props.
+  - `same_drawer.py` — `SameDrawerTask` (`MikasaSameDrawer-v0`): close the open drawer, put the apple on the plate, reopen the same drawer (spatial memory).
+  - `cabinet_search.py` — `CabinetSearch5Task` (`MikasaCabinetSearch5-v0`): search five kitchen compartments for the can and touch it.
+  - `season_dish.py` — `SeasonDishTask` (`MikasaSeasonDish-v0`): fetch the condiment the recipe asked for and season the dish (object memory).
+  - `depth_recall_v1.py` — `DepthRecallV1Task` (`MikasaDepthRecall-v1`): clear the row onto the counter, keep the deepest prop, put the rest back (position memory).
+  - `my_robocasa_takeitback.py` — `MyRoboCasaSceneTakeItBack` (`MyRoboCasa_TakeItBack-v1`): move a cup from counter to sink and back, testing spatial memory.
+  - `my_robocasa_fridge_veggies.py` — `MyRoboCasaFridgeVeggies` (`MyRoboCasa_FridgeVeggies-v1`): pick the requested vegetables out of the fridge.
   - `__init__.py` — imports all registered scene classes and shared helpers.
-- `planners/`: **Motion-planning solvers** that drive the benchmark scenes end-to-end using `FetchMotionPlanningSapienSolver` (mplib). Each planner orchestrates grasp planning, IK, path execution, and gripper control for its corresponding scene. Runnable as standalone scripts (`python planners/<file>.py`).
-  - `myrobocasa_planner.py` — solver for `MyRoboCasa-v1`.
-  - `myrobocasa_takeit_planner.py` — solver for `MyRoboCasa_TakeItBack-v1`; the 17-waypoint planner the TakeItBack dataset was recorded with (`pd_joint_pos`).
-  - `water_plants_planner.py` — solver for `MikasaWaterPlants-v0`.
+- `planners/`: **Motion-planning solvers** that drive the benchmark scenes end-to-end using `FetchMotionPlanningSapienSolver` (mplib). Each planner orchestrates grasp planning, IK, path execution, and gripper control for its corresponding scene. Runnable as standalone scripts (`python planners/<file>.py`); the shared CLI and env construction come from `planners/runner.py`, and the task table lives in `utils/task_registry.py`.
+  - `same_drawer_planner.py` — solver for `MikasaSameDrawer-v0`.
+  - `cabinet_search_planner.py` — solver for `MikasaCabinetSearch5-v0`.
+  - `season_dish_planner.py` — solver for `MikasaSeasonDish-v0`.
   - `depth_recall_v1_planner.py` — solver for `MikasaDepthRecall-v1`.
+  - `myrobocasa_takeit_planner.py` — solver for `MyRoboCasa_TakeItBack-v1`; the 17-waypoint planner the TakeItBack dataset was recorded with (`pd_joint_pos`).
+  - `myrobocasa_fridge_veggies_planner.py` — solver for `MyRoboCasa_FridgeVeggies-v1`.
+  - `cabinet_doors.py`, `cabinet_door_bimbo.py`, `oracle/` — shared door-swing geometry and the oracle solvers used by the planners above.
 - `robots/fetch/`: **Project-owned Fetch stack.** Contains the canonical 13D action contract, Fetch motion solver, mplib planning-world adapter, root-frame/yaw/step helpers, and Fetch URDF/SRDF data.
 - `utils/`: **Shared utility helpers.** Custom helper libraries for common tasks.
   - `planners_utils.py` — Contains shared parameters and functions for motion planners (e.g. torso lowering, safe base backing, screw/planar alignment).

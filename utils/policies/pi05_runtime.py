@@ -1,18 +1,18 @@
 """Run π0.5 for one frame, on real weights, from this repository.
 
-π0.5 is not vendored: openpi lives in its own checkout and its own virtualenv
-(`vla/pi05_first_frame/scripts/setup_server.sh` builds `$OPENPI_DIR`), because its
-pinned dependencies (`jax`, `flax`, `openpi-client`) are incompatible with the
-simulation stack in `.venv-sim`. Point this module at that interpreter:
+openpi is the `third_party/openpi` submodule; it runs from its own virtualenv
+(`vla/pi05_first_frame/scripts/setup_server.sh` builds `third_party/openpi/.venv`),
+because its pinned dependencies (`jax`, `flax`, `openpi-client`) are incompatible
+with the simulation stack in `.venv-sim`. Point this module at that interpreter:
 
-    ~/policy-integration-20261019/.venv-robomme/bin/python -m utils.policies.pi05_runtime
+    third_party/openpi/.venv/bin/python -m utils.policies.pi05_runtime
 
 Two things the runtime has to do that a plain `create_trained_policy` does not:
 
 1. `openpi` imports `lerobot.common.datasets.lerobot_dataset`, the pre-0.4 layout.
    Installed lerobot is 0.4.0, where the module moved to
-   `lerobot.datasets.lerobot_dataset`; only the training dataloader uses it, so the
-   module is aliased before openpi is imported.
+   `lerobot.datasets.lerobot_dataset`; `utils.openpi_compat.alias_lerobot()` bridges
+   the two and is applied before openpi is imported.
 2. A checkpoint directory must carry `assets/<asset-id>/norm_stats.json`. The
    published `pi05_base` has none (DROID statistics normally ship inside the
    fine-tuned checkpoints), and `create_trained_policy` stops with
@@ -28,38 +28,19 @@ import argparse
 import json
 import os
 import sys
-import types
 from pathlib import Path
 
 import numpy as np
 
+from utils.openpi_compat import alias_lerobot
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 OPENPI_SRC = Path(
-    os.environ.get(
-        "OPENPI_SRC",
-        Path.home() / "policy-integration-20261019" / "third_party" / "openpi" / "src",
-    )
+    os.environ.get("OPENPI_SRC", REPO_ROOT / "third_party" / "openpi" / "src")
 )
 BASE_CHECKPOINT = Path.home() / ".cache" / "openpi" / "openpi-assets" / "checkpoints" / "pi05_base"
 ASSET_ID = "droid"
 STATE_DIM, GRIPPER_DIM, IMAGE_SIDE = 7, 1, 224
-
-
-def alias_lerobot() -> None:
-    """Make `lerobot.common.datasets.lerobot_dataset` importable on lerobot 0.4."""
-    try:
-        import lerobot.common.datasets.lerobot_dataset  # noqa: F401
-    except ModuleNotFoundError:
-        import lerobot.datasets.lerobot_dataset as real
-
-        for name in ("lerobot.common", "lerobot.common.datasets"):
-            module = types.ModuleType(name)
-            module.__path__ = []
-            sys.modules[name] = module
-        alias = types.ModuleType("lerobot.common.datasets.lerobot_dataset")
-        for attribute in dir(real):
-            if not attribute.startswith("_"):
-                setattr(alias, attribute, getattr(real, attribute))
-        sys.modules["lerobot.common.datasets.lerobot_dataset"] = alias
 
 
 def prepare_checkpoint(source: Path, target: Path, *, asset_id: str = ASSET_ID) -> Path:

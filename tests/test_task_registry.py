@@ -132,7 +132,7 @@ def test_planner_sweep_takes_a_task_instead_of_a_scene_and_planner():
     from utils.test_planner import parse_args
 
     defaults = parse_args([])
-    assert (defaults.scene, defaults.planner) == ("MyRoboCasa-v1", "cabinet_retrieval_planner")
+    assert (defaults.scene, defaults.planner) == ("MikasaSameDrawer-v0", "same_drawer_planner")
     assert defaults.task is None
 
     args = parse_args(["--task", "same_drawer"])
@@ -152,7 +152,7 @@ def test_unpinned_env_is_built_in_the_shared_control_mode(monkeypatch):
     import gymnasium
 
     from planners import runner
-    from utils.task_registry import spec
+    from utils.task_registry import TaskSpec
 
     seen = {}
 
@@ -168,12 +168,20 @@ def test_unpinned_env_is_built_in_the_shared_control_mode(monkeypatch):
         return FakeEnv()
 
     monkeypatch.setattr(gymnasium, "make", fake_make)
-    task = spec("water_plants")
+    # No profiled task is unpinned any more; build one so the unpinned branch of
+    # runner.build_env stays covered instead of rotting behind dead registry entries.
+    task = TaskSpec(
+        key="unpinned",
+        env_id="MikasaUnpinned-v0",
+        scene_module="my_scenes.same_drawer",
+        scene_class="SameDrawerTask",
+        planner_module="planners.same_drawer_planner",
+    )
     parser = argparse.ArgumentParser()
     runner.add_common_args(parser, task)
     args = parser.parse_args(["--no-video"])
     runner.build_env(task, args)
-    assert seen["env_id"] == "MikasaWaterPlants-v0"
+    assert seen["env_id"] == "MikasaUnpinned-v0"
     assert seen["control_mode"] == "pd_joint_pos"
 
 

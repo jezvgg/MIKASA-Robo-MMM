@@ -53,6 +53,7 @@ def path_clear(planner, current, positions, *, initial_contacts=()):
 from itertools import product
 import numpy as np
 from planners.oracle import oracle_common as common
+from robots.fetch.root_frame import _wrap_pi
 
 
 def monotone_knots(start, goal, powers, count=81):
@@ -330,10 +331,6 @@ import numpy as np
 from planners.oracle import oracle_common as common
 
 
-def wrap(angle):
-    return (angle + np.pi) % (2 * np.pi) - np.pi
-
-
 def rounded_route(start, corner, finish, cut):
     """Quintic corner with zero curvature at both straight-line joins."""
     start, corner, finish = (np.asarray(x, float)[:2] for x in (start, corner, finish))
@@ -415,7 +412,7 @@ def drive_rounded_route(env, planner, task, corner, finish, final_yaw):
             v=float(np.clip(desired,v-.35*dt,v+.35*dt))
             aim_index=min(len(points)-1,int(np.searchsorted(s,s[index]+max(.08,.45*v))))
             delta=points[aim_index]-here
-            angle=wrap(math.atan2(delta[1],delta[0])-heading)
+            angle=_wrap_pi(math.atan2(delta[1],delta[0])-heading)
             desired_omega=2*v*math.sin(angle)/max(float(np.linalg.norm(delta)),.04)
             if arrived:desired_omega=0.
             omega=float(np.clip(np.clip(desired_omega,-.85,.85),omega-1.5*dt,omega+1.5*dt))

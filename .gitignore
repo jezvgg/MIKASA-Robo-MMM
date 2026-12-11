@@ -13,8 +13,15 @@ my_scenes/*.png
 .venv-sim/
 graphify-out/
 
+# Local requirement notes, kept on disk but not part of the codebase.
+BIBLE.md
+DATASET_CHECKLIST.md
+
 # Agent reports, not part of the codebase (tracked until 2026-12-10).
 research/
 
 # External RoboMME checkout (ROBOMME_ROOT); the gitlink without .gitmodules was broken.
 robomme/
+
+# Agent scheduling state.
+.pi/

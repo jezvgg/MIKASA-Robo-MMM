@@ -51,9 +51,9 @@ SWEEP_SAMPLES = 16
 SWEEP_STEP = 0.15
 
 # The one prefix every swept-arc refusal starts with. `rotate_base_z` prints the
-# refusal and returns a bare -1, so an oracle that wants the *reason* reads it off
-# stdout (`planners.oracle.oracle_water_plants.capture_refusal`, D13) — the constant lives here
-# so a rewording cannot silently disable that recovery.
+# refusal and returns a bare -1, so a caller that wants the *reason* reads it off
+# stdout — the constant lives here so a rewording cannot silently disable that
+# recovery.
 SWEEP_REFUSAL = "rotation sweep hits"
 
 
@@ -273,13 +273,13 @@ def jammed_turn(
     round of plant → bucket → plant sums past 2π, `root_z_rotation_joint` lands on
     its ±6.28 rad URDF stop (`fetch.urdf:40`) and every later turn plays its whole
     trapezoid into the stop, moves the base by a thousandth of a radian and returns
-    the 5-tuple. Fourteen turns of the sighted `MikasaWaterPlants-v0` sweep and
-    forty-four of the blind one do exactly that — 1095 of 7329 and 3001 of 8925
+    the 5-tuple. Fourteen turns of the retired sighted water-plants sweep and
+    forty-four of its blind arm do exactly that — 1095 of 7329 and 3001 of 8925
     rotation control steps.
 
     **All three terms are load-bearing**, and that is a measurement, not a taste:
     the first two alone fire on eight turns of the published
-    `MikasaStationChecklist-v0` sweeps — the opening heading correction, a real
+    station-checklist sweeps — the opening heading correction, a real
     0.12 rad turn the controller answers to within 6e-5 with the joint six radians
     from either stop. With the stop term the guard fires **zero** times across every
     burner, season-dish and station-checklist sweep on disk, which is what makes the

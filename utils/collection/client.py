@@ -11,34 +11,17 @@ import numpy as np
 from .contract import (
     ACTION_REPEAT,
     CAMERAS,
-    CONTROL_FPS,
-    CONTROL_MODE,
-    POLICY_FPS,
-    ROBOT,
     check_actions,
+    policy_metadata,  # re-exported: the collection tools import it from here
 )
+
+from utils.jsonable import scalar_bool  # noqa: E402  (re-export: callers import it here)
 
 
 def as_numpy(value):
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
     return np.asarray(value)
-
-
-from utils.jsonable import scalar_bool  # noqa: E402  (re-export: callers import it here)
-
-
-def policy_metadata() -> dict:
-    return {
-        "robot": ROBOT,
-        "control_mode": CONTROL_MODE,
-        "control_fps": CONTROL_FPS,
-        "policy_fps": POLICY_FPS,
-        "action_repeat": ACTION_REPEAT,
-        "action_dim": 13,
-        "state_dim": 12,
-        "cameras": {name: list(shape) for name, shape in CAMERAS.items()},
-    }
 
 
 def policy_observation(obs: dict, instruction: str) -> dict:

@@ -71,10 +71,12 @@ class CollectionMotionPlanner(FetchMotionPlanningSapienSolver):
             freeze_arm=freeze_arm, arrive_tol=arrive_tol, reverse_ok=reverse_ok,
         )
 
-    supports_execution_noise = True
-    execution_noise = None
     _path_remaining = 0
     _path_first = False
+
+    def _path_arm_target(self, arm_action):
+        """Clean knots; `_step` perturbs the sampled 10 Hz action instead."""
+        return arm_action
 
     def track_target(self, target):
         """Aim the standard cameras at the current search/manipulation target."""

@@ -9,16 +9,14 @@ simulator states.
 from __future__ import annotations
 
 import copy
-import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from utils.jsonable import jsonable as _jsonable
+from utils.jsonable import jsonable as _jsonable, scalar_bool
 from typing import Any
 
 import gymnasium as gym
 import h5py
-import numpy as np
 
 import my_scenes  # noqa: F401  (registers project environments)
 from utils.mikasa.seeding import seed_everything
@@ -95,28 +93,11 @@ class ReplayResult:
         return _jsonable(asdict(self))
 
 
-def _scalar(value: Any):
-    if isinstance(value, (list, tuple, np.ndarray)) and np.size(value) == 1:
-        value = np.asarray(value).reshape(-1)[0]
-    if hasattr(value, "detach"):
-        value = value.detach().cpu()
-    if hasattr(value, "item"):
-        try:
-            value = value.item()
-        except (TypeError, ValueError):
-            pass
-    return value
-
-
-def _bool(value: Any) -> bool:
-    return bool(_scalar(value))
-
-
 def verdict_from_transition(info: dict, terminated: Any, truncated: Any) -> str:
     """Classify final replay transition without importing the planner runner."""
-    if "success" in info and _bool(info["success"]):
+    if "success" in info and scalar_bool(info["success"]):
         return "success"
-    if _bool(truncated):
+    if scalar_bool(truncated):
         return "truncated"
     return "missed"
 
@@ -161,8 +142,8 @@ class SeededEpisodeBuilder:
                 verdict=verdict,
                 steps=len(actions),
                 success=verdict == "success",
-                terminated=_bool(last_terminated),
-                truncated=_bool(last_truncated),
+                terminated=scalar_bool(last_terminated),
+                truncated=scalar_bool(last_truncated),
                 trajectory_id=trajectory_id,
             )
         except Exception as exc:
@@ -177,24 +158,3 @@ class SeededEpisodeBuilder:
             )
         finally:
             env.close()
-
-
-def load_episode_specs(path: str | Path) -> list[EpisodeSpec]:
-    """Load a manifest containing either a list or ``{"episodes": [...]}``."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    rows = data.get("episodes", data) if isinstance(data, dict) else data
-    if not isinstance(rows, list):
-        raise ValueError("episode manifest must be a list or contain an 'episodes' list")
-    return [EpisodeSpec.from_dict(row) for row in rows]
-
-
-def save_episode_manifest(path: str | Path, specs: list[EpisodeSpec]) -> None:
-    Path(path).write_text(
-        json.dumps(
-            {"schema_version": SCHEMA_VERSION, "episodes": [s.to_dict() for s in specs]},
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )

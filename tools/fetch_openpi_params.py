@@ -1,7 +1,7 @@
-"""Download the public openpi-assets orbax params tree over HTTPS (proxy-aware).
+"""Download the public openpi-assets orbax params tree over HTTPS.
 
-Used on gangway because gs:// needs no SDK: the GCS JSON API lists objects and
-media URLs serve them anonymously.
+No SDK needed (no gs://): the GCS JSON API lists objects and media URLs serve
+them anonymously.
 """
 from __future__ import annotations
 

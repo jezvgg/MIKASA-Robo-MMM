@@ -20,21 +20,24 @@ from pathlib import Path
 import numpy as np
 
 from utils.policies.data import ACTION_DIM, CAMERAS, FetchDataset, epoch_plan
+from utils.policy_contract import OBSERVATION_CAMERAS
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "third_party/robomme"
 VARIANTS = ("pi05", "framesamp", "tokendrop")
-ASSET_ID = "fetch_myorobocasa"
+ASSET_ID = "fetch_mikasa"
+# Camera order of the served modality config: base view, wrist, second base view.
+IMAGE_NAMES = ("base_0_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")
+IMAGE_KEYS = ("observation/image", "observation/hand_image", "observation/side_image")
 
 
 @dataclasses.dataclass(frozen=True)
 class Inputs:
     def __call__(self, data):
-        names = ("base_0_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")
-        keys = ("observation/image", "observation/hand_image", "observation/side_image")
         result = {"state": np.asarray(data["observation/state"], dtype=np.float32),
-                  "image": {n: np.asarray(data[k], dtype=np.uint8) for n, k in zip(names, keys)},
-                  "image_mask": {n: np.True_ for n in names}, "prompt": data["prompt"],
+                  "image": {name: np.asarray(data[key], dtype=np.uint8)
+                            for name, key in zip(IMAGE_NAMES, IMAGE_KEYS)},
+                  "image_mask": {n: np.True_ for n in IMAGE_NAMES}, "prompt": data["prompt"],
                   "simple_subgoal": data.get("simple_subgoal", ""),
                   "grounded_subgoal": data.get("grounded_subgoal", "")}
         if result["state"].shape != (12,):
@@ -204,7 +207,10 @@ class Samples:
         self.memory.stage(
             run[0]["episode_index"],
             [sample["frame_index"] for sample in run],
-            np.stack([sample["images"][CAMERAS[0]] for sample in run])[:, None],
+            np.stack([
+                sample["images"][OBSERVATION_CAMERAS["observation/image"]]
+                for sample in run
+            ])[:, None],
             np.stack([sample["state"] for sample in run]),
         )
 
@@ -219,11 +225,10 @@ class Samples:
         frames = sample["images"]
         if self.memory is not None:
             self.memory.ingest(sample["episode_index"], sample["frame_index"],
-                               frames[CAMERAS[0]], sample["state"])
+                               frames[OBSERVATION_CAMERAS["observation/image"]],
+                               sample["state"])
         return {"observation/state": sample["state"],
-                "observation/image": frames[CAMERAS[0]],
-                "observation/hand_image": frames[CAMERAS[1]],
-                "observation/side_image": frames[CAMERAS[2]],
+                **{key: frames[camera] for key, camera in OBSERVATION_CAMERAS.items()},
                 "actions": sample["actions"], "prompt": sample["prompt"],
                 "epis_idx": np.array([sample["episode_index"]], dtype=np.int32),
                 "step_idx": np.array([sample["frame_index"]], dtype=np.int32),
@@ -301,7 +306,8 @@ def train(args):
     manifest = {**source.manifest(), "epoch_plan": plan, "variant": args.variant,
                 "recipe": getattr(args, "recipe", "legacy"),
                 "lora": getattr(args, "recipe", "legacy") != "paper",
-                "history_camera": CAMERAS[0], "action_horizon": 20,
+                "history_camera": OBSERVATION_CAMERAS["observation/image"],
+                "action_horizon": 20,
                 "feature_root": str(args.features.resolve()),
                 "history_cache": "one episode in RAM, zero disk feature-cache bytes",
                 "episode_order": ("bounded diagnostic: balanced task prefixes, chronological frames"

@@ -5,9 +5,11 @@ top of the vendored `third_party/robomme` checkout. This module is the runtime a
 it: pick one of RoboMME's memory configs, build the model, feed it a shaped
 observation and return actions.
 
-    cd ~/policy-integration-20261019/third_party/robomme
-    JAX_PLATFORMS=cpu ~/policy-integration-20261019/.venv-robomme/bin/python \
+    JAX_PLATFORMS=cpu .venv-robomme/bin/python \
         -m utils.policies.memory_runtime --memory perceptual-framesamp-modul.yaml
+
+Run it from `third_party/robomme` so RoboMME's relative config paths resolve; the
+module prepends that checkout's `src` to `sys.path` before importing it.
 
 Three things are load-bearing:
 
@@ -36,11 +38,9 @@ from pathlib import Path
 
 import numpy as np
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ROBOMME_ROOT = Path(
-    os.environ.get(
-        "ROBOMME_ROOT",
-        Path.home() / "policy-integration-20261019" / "third_party" / "robomme",
-    )
+    os.environ.get("ROBOMME_ROOT", REPO_ROOT / "third_party" / "robomme")
 )
 DEFAULT_MEMORY = "perceptual-framesamp-modul.yaml"
 PERCEPTUAL = ("perceptual-framesamp-modul.yaml", "perceptual-tokendrop-modul.yaml")

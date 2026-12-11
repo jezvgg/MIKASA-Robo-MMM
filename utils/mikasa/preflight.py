@@ -400,15 +400,16 @@ def check_package(r: Report) -> None:
     except ImportError as exc:
         r.fail("import MIKASA benchmark", str(exc))
         return
-    # The three memory tasks are listed by name, not counted: the notebook runs
-    # all three in one session, and an env that failed to register surfaces there
-    # as a gym.error.NameNotFound several minutes into the first sweep.
+    # Every kept task is listed by name, not counted: one notebook session runs
+    # them together, and an env that failed to register surfaces there as a
+    # gym.error.NameNotFound several minutes into the first sweep.
     for env_id in [
-        "MyRoboCasa-v1",
-        "MyRoboCasa_TakeItBack-v1",
-        "MikasaCabinetRetrieval-v0",
+        "MikasaSameDrawer-v0",
         "MikasaCabinetSearch5-v0",
         "MikasaSeasonDish-v0",
+        "MikasaDepthRecall-v1",
+        "MyRoboCasa_TakeItBack-v1",
+        "MyRoboCasa_FridgeVeggies-v1",
     ]:
         if env_id in REGISTERED_ENVS:
             r.ok(f"env {env_id}")

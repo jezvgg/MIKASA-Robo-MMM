@@ -18,7 +18,7 @@ until the fix that landed with this file, and this harness would have reported
 **The rate still depends on how many episodes you run.** Repeating a sweep now
 reproduces it — `seeding.seed_everything` seeds mplib per episode, which it did not
 before — but the scene is never restored between episodes, so a seed's outcome
-depends on its position in the run. Measured on MyRoboCasa-v1, kitchen 0, before
+depends on its position in the run. Measured on kitchen 0, before
 the seeding fix:
 
     20 episodes from seed 100 ............ 45%
@@ -44,14 +44,14 @@ Two departures from upstream, both because upstream's number is hard to read:
 
 ## `--blind`: the memoryless control arm, over the same sweep
 
-    python -m utils.test_planner -s MikasaBurner-v0 -p burner_planner \
+    python -m utils.test_planner -s MikasaSameDrawer-v0 -p same_drawer_planner \
         -n 100 --obs-mode state --blind
 
 The memory tasks state a chance floor, and the only thing that turns that claim into a
 measurement is running the planner's memory-free twin over the *same* seed sweep: a
 blind arm at 0.25 x the sighted arm's motor rate is the task working, anything above it
-is the cue leaking into the act phase. `burner_planner`, `season_dish_planner` and
-`station_checklist_planner` all export that twin as a `blind=` parameter of `solve`,
+is the cue leaking into the act phase. `same_drawer_planner` and
+`cabinet_search_planner` export that twin as a `blind=` parameter of `solve`,
 but until this flag existed it was reachable only from each module's own `__main__`,
 which runs one episode per process — N first episodes, which is not the same population
 as episodes 1..N of a sweep (see the warning above, and compare only at the same N).
@@ -62,8 +62,8 @@ message naming the planner.
 
 ## `--video-dir`: record the sweep itself, one named clip per episode
 
-    python -m utils.test_planner -s MikasaBurner-v0 -p burner_planner \
-        -n 1 --obs-mode state --video-dir videos/burner --render-backend cpu
+    python -m utils.test_planner -s MikasaSeasonDish-v0 -p season_dish_planner \
+        -n 1 --obs-mode state --video-dir videos/season_dish --render-backend cpu
 
 RecordEpisode wraps the env *inside* the sweep (PlannerLogger stays outside), built
 with `save_on_reset=False` on purpose: the planner owns its reset — it happens inside
@@ -80,7 +80,7 @@ this with the planners' own `__main__` recorders, which do use
 
 `--max-steps-per-video` defaults to None because the three memory tasks stop at
 their horizon (T1), which bounds the frame buffer per episode. Set it for an env
-with no TimeLimit (MyRoboCasa-v1), where a runaway episode would otherwise buffer
+with no TimeLimit, where a runaway episode would otherwise buffer
 frames until `planner.sh run --timeout N` kills the container; when set,
 RecordEpisode auto-flushes anonymous chunks (`0.mp4`, `1.mp4`, ...) mid-episode and
 the named clip is the tail. In the container pass `--render-backend cpu` (lavapipe);
@@ -89,9 +89,9 @@ and there must not be: hang protection is `planner.sh run --timeout N` (D4).
 
 ## `--info-keys`: per-key tallies over the sweep
 
-    python -m utils.test_planner -s MikasaStationChecklist-v0 \
-        -p station_checklist_planner -n 10 --obs-mode state \
-        --info-keys first_decision_ok,double_service_count
+    python -m utils.test_planner -s MikasaSameDrawer-v0 \
+        -p same_drawer_planner -n 10 --obs-mode state \
+        --info-keys drawer_closed,plate_has_apple
 
 Comma-separated `info` keys to tally across the sweep. Only episodes that returned
 a gym 5-tuple carrying the key count toward its `n_valid` — an episode that returned
@@ -114,7 +114,8 @@ than no images and structured text as better than both (`docs/coding-agent-prime
 
 **Why the sweep resets before calling the planner when logging is on.** Trajectories
 need object handles, and handles only exist after a reset — but the planner owns its
-own reset (`template_planner.py`), which happens inside the call, too late to
+own reset (`planners/runner.py` builds the env; each planner's `solve`/`planning`
+resets it), which happens inside the call, too late to
 register anything. So with `--log-dir` the sweep resets once itself, registers the
 task's actors, and then hands the wrapper to the planner. Two consequences worth
 knowing:
@@ -160,10 +161,10 @@ def planner_module_name(name: str) -> str:
     `test_planners_are_not_imported_eagerly`.
 
     Example:
-        >>> planner_module_name("burner_planner")
-        'planners.burner_planner'
-        >>> planner_module_name("planners/burner_planner.py")
-        'planners.burner_planner'
+        >>> planner_module_name("same_drawer_planner")
+        'planners.same_drawer_planner'
+        >>> planner_module_name("planners/same_drawer_planner.py")
+        'planners.same_drawer_planner'
     """
     module = name.replace("/", ".").removesuffix(".py").strip(".")
     if module.startswith("planners."):
@@ -175,9 +176,9 @@ def load_planner(name: str):
     """Resolve a planner module to its entry point.
 
     Two spellings exist in this repo and both are supported: the inherited planners
-    export `planning(env, seed)`, the ones written since export
-    `solve(env, seed=None, debug=False, vis=False)` — the upstream contract that
-    `template_planner.py` documents. `planning` wins when a module has both, so a
+export `planning(env, seed)`, the ones written since export
+`solve(env, seed=None, debug=False, vis=False)` — the upstream ManiSkill planner
+contract. `planning` wins when a module has both, so a
     module keeping a legacy wrapper around a new `solve` still behaves as before.
 
     Args:
@@ -206,7 +207,7 @@ def snapshot_info(info: dict) -> dict:
     and the next episode's `_initialize_episode` zeroes them **in place**. A
     sweep that keeps the info dicts of ten episodes and tallies them at the end
     would then read the first nine through the tenth episode's reset — measured
-    on `MikasaStationChecklist-v0` (T4, 2026-08-18): ten successes tallied as
+    on `MikasaSameDrawer-v0` (2026-08-18): ten successes tallied as
     `first_decision_ok: 1/10`, because only the last dict still held its value.
 
     The guarantee, exactly: **top-level** tensors are cloned to CPU and top-level
@@ -261,8 +262,8 @@ def classify_result(result) -> str:
     Three return shapes are in play and `bool()` is wrong for two of them. `-1` is
     the "no plan found" sentinel and `bool(-1)` is `True`; a `solve` planner's gym
     5-tuple is a non-empty tuple, so `bool(...)` is `True` for that too, success or
-    not. Reporting either as a success is exactly the failure AGENTS.md records
-    against the inherited TakeItBack planner: a sweep that printed 100% without
+    not. Reporting either as a success is exactly the failure the inherited
+    TakeItBack planner showed: a sweep that printed 100% without
     simulating anything. A 5-tuple whose info carries no `success` key is read the
     same way: not a success, `truncated` when its truncated flag is set, `missed`
     otherwise.
@@ -368,7 +369,7 @@ def accepts_scene_idx(env_id: str) -> bool:
     """Only some envs take one; TakeItBack pins its kitchen with FIXTURE_SEED.
 
     Example:
-        >>> accepts_scene_idx("MyRoboCasa-v1")            # doctest: +SKIP
+        >>> accepts_scene_idx("MikasaSameDrawer-v0")      # doctest: +SKIP
         True
         >>> accepts_scene_idx("MyRoboCasa_TakeItBack-v1")  # doctest: +SKIP
         False
@@ -381,8 +382,8 @@ def accepts_scene_idx(env_id: str) -> bool:
     return "scene_idx" in inspect.signature(spec.cls.__init__).parameters
 
 
-DEFAULT_SCENE = "MyRoboCasa-v1"
-DEFAULT_PLANNER = "cabinet_retrieval_planner"
+DEFAULT_SCENE = "MikasaSameDrawer-v0"
+DEFAULT_PLANNER = "same_drawer_planner"
 
 
 def _task_spec(name):
@@ -413,8 +414,8 @@ def parse_args(argv=None):
         "--planner",
         "-p",
         default=None,
-        help="module under planners — e.g. myrobocasa_planner, "
-        "season_dish_planner, station_checklist_planner, burner_planner. Any "
+        help="module under planners — e.g. same_drawer_planner, "
+        "season_dish_planner, cabinet_search_planner. Any "
         f"module exporting `planning` or `solve` works (default: {DEFAULT_PLANNER}); "
         "`--task` names the registry's own entrypoint, and "
         "`python -m planners.<module>` is that planner's shared command line",
@@ -431,10 +432,9 @@ def parse_args(argv=None):
         "--scene-idx",
         type=int,
         default=None,
-        help="pin the kitchen; taken by MyRoboCasa-v1 and by the three memory tasks "
+        help="pin the kitchen; taken by the memory tasks "
         "(an env without the argument says so and ignores it). Omitting it leaves "
-        "each env's own default: a random draw for MyRoboCasa-v1, kitchen 102 "
-        "(scene_idx=0) for the memory tasks",
+        "each env's own default (kitchen 102, scene_idx=0, for the memory tasks)",
     )
     p.add_argument("--render-mode", default="rgb_array", choices=["rgb_array", "human"])
     p.add_argument(
@@ -446,9 +446,10 @@ def parse_args(argv=None):
     p.add_argument(
         "--control-mode",
         default="pd_joint_pos",
-        choices=("pd_joint_pos", "pd_joint_delta_pos"),
-        help="the env's control mode; the Fetch solver composes its actions for either "
-             "(pd_joint_delta_pos is the VLA recording format: every slot in [-1, 1])",
+        choices=("pd_joint_pos",),
+        help="the env's control mode; every planner asserts pd_joint_pos, which is "
+             "also the format the tapes are recorded in "
+             "(pd_joint_delta_pos is the VLA playback format, not a planning mode)",
     )
     p.add_argument(
         "--sim-backend",
@@ -465,7 +466,7 @@ def parse_args(argv=None):
         action="store_true",
         help="run the planner's memory-free control arm over this sweep — passes "
         "blind=True to solve(). Only for planners that declare the parameter "
-        "(burner_planner, season_dish_planner, station_checklist_planner); "
+        "(same_drawer_planner, cabinet_search_planner); "
         "anything else is an error, not a silently sighted run",
     )
     p.add_argument(
@@ -499,7 +500,7 @@ def parse_args(argv=None):
         default=None,
         help="RecordEpisode's mid-episode auto-flush cap. Default None: the memory "
         "tasks stop at their horizon, which already bounds the clip. Set it for an "
-        "env with no TimeLimit (MyRoboCasa-v1); anonymous chunks (0.mp4, ...) are "
+        "env with no TimeLimit; anonymous chunks (0.mp4, ...) are "
         "then flushed mid-episode and the named clip is the tail",
     )
     p.add_argument(
@@ -561,7 +562,7 @@ class SweepResult:
     `<key>_sum` / `<key>_mean` floats.
 
     Example:
-        >>> SweepResult(task="MikasaBurner-v0", planner="burner_planner",
+        >>> SweepResult(task="MikasaSameDrawer-v0", planner="same_drawer_planner",
         ...             blind=False, seeds=[3], hits=1, total=1, misses=0,
         ...             plan_failures=0, errors=0, truncated=0, per_key={}).hits
         1
@@ -605,7 +606,7 @@ def run_sweep(args, *, make_env=gym.make, recorder_cls=RecordEpisode) -> SweepRe
         SweepResult: the sweep's tallies; episodes sort per `classify_result`.
 
     Example:
-        >>> args = parse_args(["-s", "MikasaBurner-v0", "-p", "burner_planner",
+        >>> args = parse_args(["-s", "MikasaSameDrawer-v0", "-p", "same_drawer_planner",
         ...                    "-n", "10", "--start-seed", "0", "--obs-mode", "state"])
         >>> run_sweep(args).hits                              # doctest: +SKIP
         7

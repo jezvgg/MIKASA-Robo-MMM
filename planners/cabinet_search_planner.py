@@ -81,9 +81,8 @@ import sapien
 from planners import cabinet_door_bimbo as _bimbo
 from planners.oracle import oracle_common as common
 from utils.mikasa.execution_noise import configure_execution_noise, transfer_phase
-from planners import cabinet_retrieval_planner as _crp
-from planners.cabinet_retrieval_planner import (
-    FINISH_BY_HANDLE,
+from planners import cabinet_doors as _crp
+from planners.cabinet_doors import (
     finish_by_the_handle,
     CAB_1,
     CAB_2_LEFT,
@@ -99,7 +98,6 @@ from planners.cabinet_retrieval_planner import (
     door_rad_now,
     retrace_the_door,
 )
-from planners.oracle.oracle_common import fail as _fail
 from planners.oracle.oracle_common import say as _say
 from utils.mikasa.seeding import seed_everything
 
@@ -421,13 +419,12 @@ FOLD_BEFORE_VERIFY = os.environ.get("MIKASA_FOLD_BEFORE_VERIFY", "1") == "1"
 #: the old line at the dock, the cube out of the world.
 NUDGE_LEVEL_ROOM_M = float(os.environ.get("MIKASA_NUDGE_LEVEL_ROOM_M", "0.10"))
 
-#: The compartment the fist opens — `FIST_STEM` in `planners/cabinet_door_fist.py`
-#: (train/vla). The fist ladder itself is not part of this branch; only the dock rule for
-#: that leaf is, so the constant lives here.
+#: The compartment the fist opens (train/vla). The fist ladder itself is not part of this
+#: branch; only the dock rule for that leaf is, so the constant lives here.
 FIST_STEM = "cab_1_main_group"
 
-#: Metres from the base the fist-opened leaf's own handle is touched from
-#: (`TOUCH_REACH_M` in `planners/cabinet_door_fist.py`, env `MIKASA_FD_TOUCH_REACH_M`).
+#: Metres from the base the fist-opened leaf's own handle is touched from (env
+#: `MIKASA_FD_TOUCH_REACH_M`, the name the fist ladder on train/vla used).
 TOUCH_REACH_M = float(os.environ.get("MIKASA_FD_TOUCH_REACH_M", "0.80"))
 
 
@@ -682,12 +679,10 @@ def drive_home(env, planner, task):
     hx, hy = map(float, _np(task.home_marker.pose.p)[0, :2])
     view = np.array([0.0, 1.0, 0.0])
     # Noise is applied only to free-floor waypoints, far inside the home disk.
-    noise = getattr(planner, "cabinet_waypoint_noise", None)
+    noise = getattr(planner, "waypoint_noise", None)
     if noise is not None:
-        delta = noise.uniform(-planner.cabinet_waypoint_noise_m,
-                              planner.cabinet_waypoint_noise_m, size=2)
+        delta = noise.offset("drive home", np.array([hx, hy]))
         hx, hy = hx + float(delta[0]), hy + float(delta[1])
-        say(env, "waypoint noise", offset_m=delta.tolist())
     planner.planner.update_from_simulation()
     say(env, "drive home", home=[hx, hy])
     # D5: stop within this distance instead of the ~1-2 cm reverse at the end of
@@ -1077,13 +1072,12 @@ def nudge_the_cube(env, planner, task, res, cab=None):
             say(env, "the roll-in to the touch dock refused; reaching from here")
         planner.planner.update_from_simulation()
     amplitude = float(getattr(task, "motion_parameters", {}).get("grasp_noise_m", 0.0))
-    noise = getattr(planner, "cabinet_waypoint_noise", None)
+    noise = getattr(planner, "waypoint_noise", None)
     touch_offset = np.zeros(3)
     if amplitude > 0 and noise is not None:
         # BIBLE 5: sideways and vertical offset of the touch; the push depth is kept so the
         # required displacement is unchanged.
-        touch_offset[[0, 2]] = noise.uniform(-amplitude, amplitude, size=2)
-        say(env, "waypoint noise", waypoint="can touch", offset_m=touch_offset.tolist())
+        touch_offset[[0, 2]] = noise.offset("can touch", np.zeros(2), amplitude=amplitude)
     for attempt in range(NUDGE_TRIES):
         target_p = _np(task.revealed_target()).reshape(-1, 3)[0].astype(np.float64)
         if not np.all(np.isfinite(target_p)):
@@ -1170,8 +1164,7 @@ def solve(env, seed=None, debug=False, vis=False, blind=False,
     obs, info = env.reset(seed=seed)
     if seed is not None:
         seed_everything(seed)
-    assert env.unwrapped.control_mode in ("pd_joint_pos", "pd_joint_pos_vel", "pd_joint_delta_pos"), \
-        env.unwrapped.control_mode
+    assert env.unwrapped.control_mode == "pd_joint_pos", env.unwrapped.control_mode
     task = env.unwrapped
     planner = planner_factory(env, debug, vis)
     planner.forward_navigation = True
@@ -1182,9 +1175,8 @@ def solve(env, seed=None, debug=False, vis=False, blind=False,
         planner, env, int(seed or 0) + 300007 if execution_noise_seed is None else execution_noise_seed,
         action_noise=action_noise, noise_hold=noise_hold)
     noise_seed = int(seed or 0) + 200003 if waypoint_noise_seed is None else int(waypoint_noise_seed)
-    planner.cabinet_waypoint_noise = np.random.default_rng(noise_seed)
-    planner.cabinet_waypoint_noise_m = float(waypoint_noise_m)
-    say(env, "waypoint noise configuration", seed=noise_seed, amplitude_m=waypoint_noise_m)
+    planner.waypoint_noise = WaypointNoise(
+        noise_seed, waypoint_noise_m, lambda message, **data: say(env, message, **data))
     cfg = task.cfg
     def compartment_gaze(cab=None):
         centres = _np(task._spawn_centre_x).reshape(-1, int(task.layout.n_compartments))[0]

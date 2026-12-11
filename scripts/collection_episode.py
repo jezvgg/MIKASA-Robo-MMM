@@ -38,7 +38,7 @@ def _parse(argv: list[str] | None):
     parser.add_argument("--assisted-grasp", action=argparse.BooleanOptionalAction, default=None,
                         help="override the profile's assisted_grasp (a profile without the key is the friction grasp)")
     parser.add_argument("--ik-backend", choices=("mplib", "curobo"), default=None,
-                        help="IK from mplib alone, or proposals from cuRobo (robots/fetch/IK_BACKENDS.md)")
+                        help="IK from mplib alone, or proposals from cuRobo (robots/fetch/ik_backend.py)")
     parser.add_argument("--ik-chain", action=argparse.BooleanOptionalAction, default=None,
                         help="solve the contact before its standoff (planners/oracle/ik_chain.py)")
     parser.add_argument("--video-dir", default=None, help="record the render camera's clip here")

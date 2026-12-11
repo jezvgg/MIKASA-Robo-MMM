@@ -8,51 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from utils.convert_to_lerobot_stream import vector_quantiles
-
-
-class Moments:
-    def __init__(self):
-        self.n = 0
-        self.sum = 0.0
-        self.sum2 = 0.0
-        self.minimum = None
-        self.maximum = None
-
-    def add(self, values):
-        values = np.asarray(values, dtype=np.float64).reshape(-1)
-        if not values.size:
-            return
-        self.n += values.size
-        self.sum += float(values.sum())
-        self.sum2 += float(np.square(values).sum())
-        lo, hi = float(values.min()), float(values.max())
-        self.minimum = lo if self.minimum is None else min(self.minimum, lo)
-        self.maximum = hi if self.maximum is None else max(self.maximum, hi)
-
-    def stats(self, count):
-        mean = self.sum / self.n
-        std = float(np.sqrt(max(self.sum2 / self.n - mean * mean, 0.0)))
-        return {
-            "mean": [mean],
-            "std": [std],
-            "max": [self.maximum],
-            "min": [self.minimum],
-            "count": [count],
-        }
-
-
-def vector_stats(moments, count):
-    return {
-        "mean": [m.sum / m.n for m in moments],
-        "std": [
-            float(np.sqrt(max(m.sum2 / m.n - (m.sum / m.n) ** 2, 0.0)))
-            for m in moments
-        ],
-        "max": [m.maximum for m in moments],
-        "min": [m.minimum for m in moments],
-        "count": [count],
-    }
+from utils.convert_to_lerobot_stream import Moments, vector_quantiles, vector_stats
 
 
 def scalar_image_stats(sources, camera, total_frames):
@@ -238,12 +194,8 @@ def recompute_stats(output, info, cameras, sources, total_frames, total_episodes
             sources, camera, total_frames
         )
     for key, count in scalar_columns.items():
-        stats[key] = scalar_moment_stats(scalar_moments[key], count)
+        stats[key] = scalar_moments[key].stats(count)
     (output / "meta" / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
-
-
-def scalar_moment_stats(moment, count):
-    return moment.stats(count)
 
 
 def main():

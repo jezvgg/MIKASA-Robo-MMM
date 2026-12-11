@@ -288,7 +288,7 @@ BASE_PLAN_MASK = [True, True, True, False] + [True] * 11
 # BASE_PLAN_MASK, hands it fifteen joints to get there — the request never says "with
 # the base only". §3 makes exactly this argument for base *rotation* and answers it
 # with `base_yaw.py`, which turns one joint and freezes the rest; translation kept the
-# old shape. The cost is measured: on `MikasaWaterPlants-v0`, seed 11, the drive to a
+# old shape. The cost is measured: on the retired water-plants task, seed 11, the drive to a
 # plant was refused with `joint limit at index [11]` — the wrist_flex, inside a plan
 # whose only job was to move the base — reproducibly, twice, from the same start pose,
 # while the same leg from a different arm configuration parked 0.009 m from its dock.
@@ -298,8 +298,8 @@ BASE_PLAN_MASK = [True, True, True, False] + [True] * 11
 # **Opt-in, and it must stay opt-in.** `MikasaBurner-v0`, `MikasaSeasonDish-v0` and
 # `MikasaStationChecklist-v0` have published numbers and recorded demonstrations taken
 # with BASE_PLAN_MASK; changing the default would change which plans they find and
-# invalidate both. `freeze_arm=True` is passed by `water_plants_planner.py` and by
-# nothing else.
+# invalidate both. `freeze_arm=True` is passed only by the planners that drive the
+# base to a view pose with the arm parked (cabinet_search, depth_recall, takeitback).
 #
 # Note what it does *not* change: `follow_moving_forward` sends the arm's **current**
 # qpos as the arm action on every step whatever the plan says, so the mask decides
@@ -439,25 +439,8 @@ class PandaArmSolverV2(PandaArmMotionPlanningSolver):
             return result
         return self.follow_path(result, refine_steps=refine_steps)
 
-    def open_gripper(self):
-        self.gripper_state = OPEN
-        qpos = self.robot.get_qpos()[0, :-2].cpu().numpy()
-        for i in range(6):
-            if self.control_mode == "pd_joint_pos":
-                action = np.hstack([qpos, self.gripper_state])
-            else:
-                action = np.hstack([qpos, qpos * 0, self.gripper_state])
-            obs, reward, terminated, truncated, info = self.env.step(action)
-            self.elapsed_steps += 1
-            if self.print_env_info:
-                print(
-                    f"[{self.elapsed_steps:3}] Env Output: reward={reward} info={info}"
-                )
-            if self.vis:
-                self.base_env.render_human()
-        return obs, reward, terminated, truncated, info
-
-    def close_gripper(self, t=6, gripper_state=CLOSED):
+    def _hold_gripper(self, t: int, gripper_state: float):
+        """Hold the measured arm/body for `t` steps at `gripper_state`."""
         self.gripper_state = gripper_state
         qpos = self.robot.get_qpos()[0, :-2].cpu().numpy()
         for i in range(t):
@@ -474,6 +457,12 @@ class PandaArmSolverV2(PandaArmMotionPlanningSolver):
             if self.vis:
                 self.base_env.render_human()
         return obs, reward, terminated, truncated, info
+
+    def open_gripper(self):
+        return self._hold_gripper(6, OPEN)
+
+    def close_gripper(self, t=6, gripper_state=CLOSED):
+        return self._hold_gripper(t, gripper_state)
 
     def add_box_collision(
         self, extents: np.ndarray, pose: sapien.Pose, name="scene_pcd"
@@ -589,6 +578,14 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
     # a stage than spend 200 steps converging passes `max_refine_steps=` instead.
     MAX_REFINE_STEPS = 200
 
+    #: `utils.mikasa.execution_noise.configure_execution_noise` installs an
+    #: `ExecutionNoise` here; the path executor perturbs each executed knot's arm
+    #: target while one of its phases is open (or for the whole episode, for the
+    #: TakeItBack tape, which was recorded that way). This is the only
+    #: execution-noise implementation in the repository.
+    supports_execution_noise = True
+    execution_noise = None
+
     # Continuous joints in Fetch robot (indices relative to move_group_joint_indices)
     # These will be fixed during planning to avoid "continuous revolute joint" error
     CONTINUOUS_JOINT_NAMES = [
@@ -633,39 +630,17 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
         self.max_refine_steps = (
             self.MAX_REFINE_STEPS if max_refine_steps is None else int(max_refine_steps)
         )
-        # Legacy planners (the TakeIt family, FridgeVeggies) drive their own execution
-        # noise through these; the collection profiles use `utils/collection/execution_noise`
-        # instead. The defaults leave both covered paths untouched: with `action_noise = 0`
-        # `_apply_execution_noise` is the identity.
-        self.action_noise = 0.0
-        self.noise_hold = 0
-        self.execution_noise_enabled = True
-        self._execution_noise_rng = np.random.default_rng()
-        self._execution_noise = None
-        self._execution_noise_steps = 0
+    def _path_arm_target(self, arm_action):
+        """The arm target one path knot executes, perturbed inside a noise phase.
 
-    def set_execution_noise_seed(self, seed: int) -> None:
-        self._execution_noise_rng = np.random.default_rng(2_000_003 + int(seed))
-        self._reset_execution_noise()
-
-    def _reset_execution_noise(self) -> None:
-        self._execution_noise = None
-        self._execution_noise_steps = 0
-
-    def _apply_execution_noise(self, arm_action):
-        if (
-            not getattr(self, "execution_noise_enabled", True)
-            or self.action_noise <= 0.0
-            or self.noise_hold <= 0
-        ):
+        `ExecutionNoise.apply` returns its input unchanged when no noise is
+        configured, no phase is open, and the noise is not episode-wide, so a
+        planner without configured noise executes exactly what the plan says.
+        """
+        noise = self.execution_noise
+        if noise is None:
             return arm_action
-        if self._execution_noise is None or self._execution_noise_steps <= 0:
-            self._execution_noise = self._execution_noise_rng.normal(
-                0.0, self.action_noise, size=np.asarray(arm_action).shape
-            )
-            self._execution_noise_steps = self.noise_hold
-        self._execution_noise_steps -= 1
-        return np.asarray(arm_action, dtype=np.float64) + self._execution_noise
+        return noise.apply(arm_action, int(self.base_env.elapsed_steps[0]))
 
     @property
     def elapsed_steps(self) -> int:
@@ -699,7 +674,7 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
         the controller clips it to ``[lower, upper]`` — and ``ds_fetch`` forces raw
         for ``pd_joint_delta_pos``, the recorded dataset format. Assuming normalized
         raised ``AssertionError`` on that controller and made the legacy planners
-        unrunnable on develop (``MyRoboCasa-v1``, seed 400).
+        unrunnable on the legacy scenes (kitchen 0, seed 400).
         """
         cfg = ctrl.config
         n = len(cfg.joint_names)
@@ -1470,11 +1445,6 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
         span = f"{at[0]}-{at[-1]}/{len(traj)}" if at else ""
         return (n, who, span) if names else n
 
-    @staticmethod
-    def _slerp(q0, q1, t: float) -> np.ndarray:
-        """`robots.fetch.utils.slerp`, the function `move_via` places its legs with."""
-        return slerp(q0, q1, t)
-
     def _probe_screw_split(self, target_tcp_pose, only_manipulate, screw_status,
                            fractions=(0.5, 0.25)) -> None:
         """Would this refused screw plan as two short screws through a waypoint?
@@ -1537,7 +1507,7 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
             a = None
             for t in fractions:
                 way = mplib.Pose(p=(1.0 - t) * p0 + t * p1,
-                                 q=self._slerp(start.q, target_tcp_pose.q, t))
+                                 q=slerp(start.q, target_tcp_pose.q, t))
                 r = self.planner.plan_screw(way, q_now, **kw)
                 fields[f"a{t}"] = screw_reason(r["status"])
                 if r["status"] == "Success":
@@ -2460,14 +2430,13 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
     def follow_forward_path_w_refinement(
         self, result, refine: bool = False, stop_when=None, body_hold=None
     ):
-        self._reset_execution_noise()
         # K55. A plan can come back `Success` with **no knots**: the goal was already
         # satisfied to within the planner's tolerance, so there is nothing to
         # interpolate. `_final_qpos_dict` then indexes `[-1]` into an empty array and
         # the episode dies with `IndexError: index -1 is out of bounds for axis 0
         # with size 0`. Nothing in the shipped staging produced one, because every
         # move it makes has something to do; splitting a move in two (do the torso's
-        # share first, then the arm's — `water_plants_planner.TORSO_FIRST`) makes the
+        # share first, then the arm's) makes the
         # second half a no-op whenever the first half covered it, which is exactly the
         # case for a torso-only target. Executing nothing is the correct behaviour
         # here, not a crash.
@@ -2539,9 +2508,7 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
             stall = gate and stalled < self.DELTA_LAG_MAX_STALL and self._arm_lag(arm_action) > self.DELTA_LAG_GATE
             if stall:
                 base_action[:] = 0.0
-            # Identity unless a caller set `action_noise`/`noise_hold` (the legacy
-            # planners do; the collection path uses ExecutionNoise instead).
-            arm_action = self._apply_execution_noise(arm_action)
+            arm_action = self._path_arm_target(arm_action)
             action = self._compose(arm_action, body_action, base_action)
             if self.verbose:
                 print("arm Action:", np.round(arm_action, 4))
@@ -2625,7 +2592,7 @@ class FetchMotionPlanningSapienSolver(PandaArmSapienSolver):
                 )
 
                 action = self._compose(
-                    self._apply_execution_noise(arm_action), body_action, base_action)
+                    self._path_arm_target(arm_action), body_action, base_action)
                 if self.verbose:
                     print("arm Action:", np.round(arm_action, 4))
                     print("body Action:", np.round(body_action, 4))

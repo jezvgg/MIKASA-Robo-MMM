@@ -5,7 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-from utils.policies.data import FetchDataset, CAMERAS
+from utils.policy_contract import OBSERVATION_CAMERAS
+from utils.policies.data import FetchDataset
 from utils.policies.evaluate import RoboMMEClient, HamletClient
 
 
@@ -29,8 +30,8 @@ def main():
             rows = source.episode_rows(episode.global_index)
             def observation(frame):
                 return {"observation/state": np.asarray(rows["observation.state"][frame], dtype=np.float32),
-                    **{key: source.image(episode, frame, camera) for key, camera in zip(
-                        ("observation/image", "observation/hand_image", "observation/side_image"), CAMERAS)},
+                    **{key: source.image(episode, frame, camera)
+                       for key, camera in OBSERVATION_CAMERAS.items()},
                     "prompt": source.instructions[(task, int(rows["task_index"][frame]))]}
             client.reset(f"{args.output.stem}:{task}:{episode.source_index}")
             client.ingest(observation(0))

@@ -34,12 +34,13 @@ from mani_skill.utils.building import actors
 from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Actor, Pose
 
+from my_scenes.base_robocasa import DsFetchScene
 from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGraspTask
-from utils.robocasa_utils import (require_get_fixture, restore_task_tensor, parking_pose,
+from utils.robocasa_utils import (require_get_fixture, restore_task_tensor,
                                   load_objaverse_actor, objaverse_mjcf)
 from pathlib import Path
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, restore_fetch_rest
+from utils.scene_utils import place_robot_start, restore_fetch_rest
 
 #: Keys `get_state_dict` adds beyond the simulator state — every one is task
 #: MEMORY or the ticket. One place, so the state tests and `SearchLatches`
@@ -59,7 +60,7 @@ TASK_STATE_OPTIONAL = ("seen_count", "cube_spawn", "closed_count")
 
 #: No numerals, no "twice"/"second"/"first": the count of compartments and the
 #: count of allowed openings must not reach a language-conditioned policy
-#: through the text (station_checklist's trap 5). The home rule is STATED —
+#: through the text. The home rule is STATED —
 #: an unstated rule with an instant fail would fail an agent that follows the
 #: instruction literally (review finding).
 INSTRUCTIONS_FLOOR_MARK = (
@@ -536,10 +537,10 @@ class CabinetSearchConfig:
     home_yaw_deg: float = 90.0
     "Facing the cabinets (+y)."
     home_radius: float = 0.20
-    "The disk (station_checklist's dock_radius; K26 parking error 0.008 m)."
+    "The disk the home predicate tests (K26 parking error 0.008 m)."
     home_yaw_tol_deg: float = 35.0
     base_static_speed: float = 0.08
-    "|root x/y/yaw velocity| under this = the base is parked (station_checklist)."
+    "|root x/y/yaw velocity| under this = the base is parked."
     home_marker: str = "rug"
     """What marks home on the floor: "rug", a round rug of radius `home_radius` (profile 18,
     owner 2026-10-23; `assets/home_rug/`), or "disk", the yellow disk of profiles <= 17. Visual
@@ -1281,7 +1282,7 @@ def step_search_latches(latches, *, step: torch.Tensor, theta: torch.Tensor,
 # ------------------------------------------------------------------ the task --
 
 
-class CabinetSearchTask(AssistedGraspTask, BaseEnv):
+class CabinetSearchTask(AssistedGraspTask, DsFetchScene, BaseEnv):
     """Find the hidden cube; close behind you; home between openings; never twice.
 
     The task is registered once, as the five-compartment `MikasaCabinetSearch5-v0`
@@ -1297,10 +1298,10 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
         ...                scene_idx=0, sim_backend="cpu")  # doctest: +SKIP
     """
 
-    SUPPORTED_ROBOTS = ["ds_fetch", "fetch"]
+    SUPPORTED_ROBOTS = ["ds_fetch"]
     SUPPORTED_REWARD_MODES = ["sparse", "none"]
-    # The proxy drive: with the direct one the hand went through the door leaves
-    # (tools/assisted_grasp_check/RESULTS.md); the owner's call 2026-10-26.
+    # The proxy drive: with the direct one the hand went through the door leaves;
+    # the owner's call 2026-10-26.
     HAND_COLLIDES = True
 
     cfg = CabinetSearchConfig()
@@ -1318,11 +1319,6 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
     # ---------------------------------------------------------------- sensors --
 
     @property
-    def _default_sensor_configs(self):
-        # ds_fetch carries its own head and wrist rigs (the family's call).
-        return []
-
-    @property
     def _default_human_render_camera_configs(self):
         # Both cabinet boxes (x 0.75-2.75) and the home disk in one frame;
         # the eye stays inside the room (floor runs to y=-3.04).
@@ -1330,9 +1326,6 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
         return CameraConfig("render_camera", pose, 512, 512, 1.2, 0.01, 100)
 
     # ------------------------------------------------------------------ load --
-
-    def _load_agent(self, options: dict):
-        super()._load_agent(options, parking_pose(self))
 
     def _load_scene(self, options: dict):
         """Geometry and initial poses only — never set_pose (discarded by _setup)."""
@@ -1636,9 +1629,6 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
             "is stale — re-scan it rather than clearing a bit that is not there"
         )
 
-    def _fix_ds_fetch_collision_bits(self):
-        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
-
     # ------------------------------------------------------------ initialize --
 
     def _assisted_grasp_objects(self):
@@ -1728,15 +1718,10 @@ class CabinetSearchTask(AssistedGraspTask, BaseEnv):
             self.home_marker.set_pose(Pose.create_from_pq(p=home, q=self._home_marker_q()))
 
             # The robot start: south of home, outside the disk (validate()).
-            base = torch.zeros((b, 3))
-            base[:, 0] = cfg.start_xy[0] + sj[:, 0] * cfg.start_jitter_xy
-            base[:, 1] = cfg.start_xy[1] + sj[:, 1] * cfg.start_jitter_xy
-            base[:, 2] = math.radians(cfg.start_yaw_deg) + sj[:, 2] * cfg.start_jitter_yaw
-            qpos = self.agent.robot.get_qpos()
-            qpos[env_idx, 0] = base[:, 0]
-            qpos[env_idx, 1] = base[:, 1]
-            qpos[env_idx, 2] = base[:, 2]
-            self.agent.robot.set_qpos(qpos[env_idx])
+            place_robot_start(
+                self, env_idx, cfg.start_xy[0], cfg.start_xy[1], cfg.start_yaw_deg,
+                sj, cfg.start_jitter_xy, cfg.start_jitter_xy, cfg.start_jitter_yaw,
+            )
 
             n_c = self.layout.n_compartments
             self.opened_count[env_idx] = torch.zeros((b, n_c), dtype=torch.int32)

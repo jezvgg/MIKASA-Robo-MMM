@@ -1,4 +1,4 @@
-"""Run closed-loop Fetch evaluation against a separately served OpenPI policy."""
+"""Run closed-loop Fetch evaluation against a served OpenPI policy or the dummy baseline."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ import numpy as np
 from openpi_client.websocket_client_policy import WebsocketClientPolicy
 
 from utils.collection.contract import ACTION_REPEAT  # 10-Hz actions, 20-Hz sim
+from utils.dummy_policy import DummyPolicy
 from utils.jsonable import scalar_bool, to_numpy  # noqa: F401  (scalar_bool is public)
-from utils.policies.data import CAMERAS
+from utils.policy_contract import OBSERVATION_CAMERAS
 
 ENV_ID = "MyRoboCasa_TakeItBack-v1"
 
@@ -35,16 +36,33 @@ def policy_observation(obs: dict, prompt: str) -> dict:
     if state.shape != (12,):
         raise ValueError(f"expected 12D qpos[3:] state, got {state.shape}")
     return {
-        "observation/image": camera_frame(obs, CAMERAS[0]),
-        "observation/hand_image": camera_frame(obs, CAMERAS[1]),
-        "observation/side_image": camera_frame(obs, CAMERAS[2]),
+        **{key: camera_frame(obs, camera) for key, camera in OBSERVATION_CAMERAS.items()},
         "observation/state": state,
         "prompt": prompt,
     }
 
 
+class DummyChunkPolicy:
+    """The fixed dummy action as a one-step chunk, so `--policy dummy` reuses this loop."""
+
+    def __init__(self):
+        self.policy = DummyPolicy()
+
+    def reset(self) -> None:
+        self.policy.reset()
+
+    def infer(self, observation=None) -> dict:
+        return {"actions": self.policy.act(observation)[None]}
+
+
+def make_policy(args):
+    if args.policy == "dummy":
+        return DummyChunkPolicy()
+    return WebsocketClientPolicy(host=args.host, port=args.port)
+
+
 def evaluate(args) -> tuple[int, int]:
-    policy = WebsocketClientPolicy(host=args.host, port=args.port)
+    policy = make_policy(args)
     hits = 0
     for episode in range(args.num_episodes):
         seed = args.start_seed + episode * args.seed_step
@@ -115,7 +133,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--env-id", default=ENV_ID)
     parser.add_argument(
-        "--prompt", required=True, help="must match the training task instruction"
+        "--policy", choices=("openpi", "dummy"), default="openpi",
+        help="dummy: the zero-action baseline, no server and no prompt",
+    )
+    parser.add_argument(
+        "--prompt", help="must match the training task instruction (openpi only)"
     )
     parser.add_argument("--num-episodes", type=int, default=10)
     parser.add_argument("--start-seed", type=int, default=0)
@@ -126,6 +148,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.num_episodes < 1 or args.max_steps < 1 or args.port < 1:
         parser.error("num-episodes, max-steps, and port must be positive")
+    if args.policy == "openpi" and not args.prompt:
+        parser.error("--prompt is required for --policy openpi")
     evaluate(args)
 
 

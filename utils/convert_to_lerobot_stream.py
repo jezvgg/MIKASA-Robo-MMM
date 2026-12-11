@@ -67,7 +67,7 @@ def iter_episodes(h5_file: Path):
 
 
 class Moments:
-    """Running mean/std/min/max accumulator."""
+    """Running mean/std/min/max accumulator, shared by both stream tools."""
 
     def __init__(self):
         self.n = 0
@@ -92,6 +92,13 @@ class Moments:
         std = float(np.sqrt(max(self.s2 / self.n - mean * mean, 0.0)))
         return {"mean": mean, "std": std, "min": self.min, "max": self.max, "n": self.n}
 
+    def stats(self, count):
+        """LeRobot stats block for a scalar column spanning ``count`` frames."""
+        s = self.summary()
+        return {"mean": [s["mean"]], "std": [s["std"]],
+                "max": [float(s["max"])], "min": [float(s["min"])],
+                "count": [count]}
+
 
 def scalar_stats_float(s, n):
     return {"mean": [s["mean"]], "std": [s["std"]],
@@ -103,13 +110,15 @@ def scalar_stats_int(s, n):
             "max": [int(s["max"])], "min": [int(s["min"])], "count": [n]}
 
 
-def vec_stats(moms, dim):
+def vector_stats(moments, count):
+    """LeRobot stats block over one `Moments` per dimension, ``count`` frames."""
+    summary = [m.summary() for m in moments]
     return {
-        "mean": [moms[i].summary()["mean"] for i in range(dim)],
-        "std": [moms[i].summary()["std"] for i in range(dim)],
-        "max": [moms[i].summary()["max"] for i in range(dim)],
-        "min": [moms[i].summary()["min"] for i in range(dim)],
-        "count": [moms[0].summary()["n"] // dim],
+        "mean": [s["mean"] for s in summary],
+        "std": [s["std"] for s in summary],
+        "max": [s["max"] for s in summary],
+        "min": [s["min"] for s in summary],
+        "count": [count],
     }
 
 
@@ -329,9 +338,9 @@ def main(args: Args):
     }
     (base_path / "meta" / "info.json").write_text(json.dumps(info, indent=2))
 
-    stats = {"action": vec_stats(a_mom, action_dim)}
+    stats = {"action": vector_stats(a_mom, total_frames)}
     if state_dim:
-        stats["observation.state"] = vec_stats(s_mom, state_dim)
+        stats["observation.state"] = vector_stats(s_mom, total_frames)
     for cam, chs in cam_mom.items():
         stats[f"observation.images.{cam}"] = {
             "mean": [[ch.summary()["mean"]] for ch in chs],

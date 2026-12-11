@@ -19,7 +19,7 @@ Videos are re-encoded as all-intra H.264 yuv420p, not just cut.  Two reasons:
   at the price of a larger file (small frames: 128x128 and 256x256).
 
     # whole corpus, one folder per task, written where the trainer can read it fast
-    python tools/convert_v30_to_v20.py MIKASA-Robo-MMM/MIKASA-Robo-MMM --out /home/user/hamlet-v20
+    python tools/convert_v30_to_v20.py MIKASA-Robo-MMM/MIKASA-Robo-MMM --out ~/hamlet-v20
 
     # a two-episode check first
     python tools/convert_v30_to_v20.py MIKASA-Robo-MMM/MIKASA-Robo-MMM --out /tmp/probe \

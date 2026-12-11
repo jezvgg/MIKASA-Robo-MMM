@@ -1,36 +1,29 @@
-"""Scripted oracle for MikasaCabinetRetrieval-v0: side-grasp the cup off the cabinet
-shelf through the open door, carry it down, stand it on the counter.
+"""Shared cabinet-door machinery for the profiled cabinet tasks.
 
-Every stage is the W13 chain (tools/probes/w13_cabinet_take.py, journal 2026-08-28),
-which is the measurement this oracle exists to reproduce under the task's own reset:
+Extracted from the retired `MikasaCabinetRetrieval-v0` oracle, which is where the
+measured door code (K105-K113) was first written. Three kept planners consume it:
 
-- the VERTICAL top grasp never plans through the opening (0/9 honest cells), so the
-  grasp here is the horizontal side grasp — approach along +y into the cabinet,
-  closing across, TCP a few mm short of the cup's axis;
-- from the shelf the exit is +0.03 m (a +0.10 lift refuses — the wrist is already
-  high), then straight back through the opening, then down to the counter;
-- mplib's IK seeds from the *current* configuration plus random inits, so every
-  cartesian stage keeps its `tries` and the stage order is load-bearing.
+- `planners.cabinet_search_planner` drives three leaves through `DoorSpec`,
+  `door_rad_now`, `grasp_the_bar`, `retrace_the_door`, `finish_by_the_handle`,
+  `close_the_door` and `pull_hinge_arc`;
+- `planners.cabinet_door_bimbo` is the bimanual variant of the same door chain;
+- `planners.depth_recall_v1_planner` reuses the ready/grasp ladder
+  (`ready_by_line`, `side_grasp_pose`, `plan_joints`, `fold_arm_to_rest`).
 
-Motor-only: `blind` is accepted (run_sweep requires the literal parameter) and
-ignored — there is no cue to blind. The memory variant will make it real.
+The door helpers take a `DoorSpec` (K113): every world number and every
+`task.cfg` read goes through it, so one planner drives several leaves with the
+same measured code. With `door=None` the spec is built from the task's config,
+byte-identical to the K105-K108 path.
 
-Return contract (D6): `-1` only for a planning or grasp refusal before physics has
-committed a decision; a physical miss (the cup slipped, the place did not settle)
-returns the last gym 5-tuple so the sweep books it `missed`.
-
-The door helpers (`close_the_door`, `door_rad_now`) take a `DoorSpec`
-(K113): every world number and every `task.cfg` read they used to make goes through
-it, so the cabinet search drives three leaves with the same measured code. With
-`door=None` the spec is built from this task's config — the Closed oracle's path,
-byte-identical to K105–K108.
+Scene-specific solve loops live in their own planners; nothing here resets an
+episode, and every function returns `-1` only for a planning or grasp refusal
+(D6), never for a physical miss.
 """
 
 from __future__ import annotations
 
 import contextlib
 import dataclasses
-import math
 import os
 import types
 
@@ -38,12 +31,10 @@ import numpy as np
 import sapien
 
 from planners.oracle import oracle_common as common
-from planners.oracle import oracle_cabinet_retrieval as cabinet_retrieval
 from planners.oracle.oracle_common import fail as _fail
 from planners.oracle.oracle_common import say as _say
-from utils.mikasa.seeding import seed_everything
 
-WHO = "cabinet_retrieval_planner"
+WHO = "cabinet_doors"
 
 #: TCP offsets along the approach past the cup's axis for the side grasp, in metres
 #: (negative = short of the axis). W13 measured -0.005 planning and holding (pads at
@@ -1174,10 +1165,11 @@ def finish_by_the_handle(env, planner, task, *, door: DoorSpec, anchor=None, res
     # close runs its negative, and the target is signed by the leaf the same way the
     # opening's is.
     stop_at = 0.0 if physical_close else float(door.closed_rad) - CLOSE_MARGIN_RAD
-    r = cabinet_retrieval.pull_hinge_arc(env, planner, task, _art_key(task, door), door.hinge,
-                              target_rad=door.open_dir * stop_at, who=WHO,
-                              v_handle=.05 if physical_close else PULL_V_HANDLE, max_steps=PULL_MAX_STEPS,
-                              anchor=anchor, open_dir=-door.open_dir)
+    r = pull_hinge_arc(env, planner, task, _art_key(task, door), door.hinge,
+                       target_rad=door.open_dir * stop_at, who=WHO,
+                       v_handle=.05 if physical_close else PULL_V_HANDLE,
+                       max_steps=PULL_MAX_STEPS, anchor=anchor,
+                       open_dir=-door.open_dir)
     if r != -1:
         res = r
     r = planner.open_gripper()
@@ -1520,189 +1512,6 @@ def close_the_door(env, planner, task, *, door: DoorSpec | None = None, anchor=N
 
 
 
-def solve(env, seed=None, debug=False, vis=False, blind=False,
-          planner_factory=common.default_planner_factory):
-    """Solve one episode. `-1` on a planning/grasp refusal, the gym 5-tuple otherwise.
-
-    Args:
-        env: the (possibly wrapped) MikasaCabinetRetrieval-v0 env with
-            an initially open door. Closed-door retrieval is unsupported.
-        seed: episode seed; the solution owns the reset.
-        debug, vis: passed to the solver factory.
-        blind: accepted because `run_sweep` requires the literal parameter; ignored
-            — this task has no cue phase yet. The memory variant makes it real.
-        planner_factory: seam for `tools/stub_planner.py`; defaults to the real
-            solver.
-
-    Returns:
-        -1, or the last gym 5-tuple.
-
-    Example:
-        >>> res = solve(env, seed=0)                              # doctest: +SKIP
-    """
-    obs, info = env.reset(seed=seed)
-    if seed is not None:
-        seed_everything(seed)
-    assert env.unwrapped.control_mode in ("pd_joint_pos", "pd_joint_pos_vel", "pd_joint_delta_pos"), \
-        env.unwrapped.control_mode
-
-    task = env.unwrapped
-    planner = planner_factory(env, debug, vis)
-    res = -1
-
-    cup_p = _np(task.cup.pose.p).reshape(-1, 3)[0]
-    say(env, "episode", cup=[round(float(v), 3) for v in cup_p],
-        door_rad=float(task.cfg.door_open_rad))
-
-    # -- STAGE 1: duck the torso, dock in front of the cabinet ---------------------
-    # Ducked drive: see TORSO_DRIVE — at the rest height the upperarm rides the
-    # open panel's bottom edge and three of ten seeds refused the approach on
-    # `collision upperarm_roll<->hingerightdoor`.
-    # wrist_flex comes off its stop in the same move: the rest keyframe parks it at
-    # 2.077 with the stop at 2.16, and the dock drive's base screw died on
-    # `joint limit at index [11]` with the wrist pinned there (seed 8, 2 steps in).
-    say(env, "duck the torso for the drive", torso=TORSO_DRIVE, wrist_flex=1.7)
-    res = common.plan_joints(
-        env, planner, task,
-        {"torso_lift_joint": TORSO_DRIVE, "wrist_flex_joint": 1.7},
-        label="duck the torso", who=WHO,
-    )
-    planner.planner.update_from_simulation()
-
-    dock = np.array([cup_p[0], WORK_DOCK_Y, 0.0])
-    say(env, "dock at the cabinet", dock=[round(float(v), 3) for v in dock])
-    res = planner.drive_base(target_pos=dock, target_view_vec=np.array([0.0, 1.0, 0.0]))
-    planner.planner.update_from_simulation()
-    d_dock, dyaw = common.dock_error(task, (dock[0], dock[1], math.pi / 2))
-    say(env, "parked", d_dock=round(d_dock, 3), dyaw_deg=round(dyaw, 1))
-
-    # No torso raise here, and the absence is measured — see TORSO_DRIVE.
-
-    # -- STAGE 2: side-grasp the cup off the shelf ---------------------------------
-    grasped = False
-    for depth in SIDE_GRASP_DEPTHS:
-        grasp, pre = side_grasp_pose(task, depth)
-        say(env, "reach the shelf", depth=depth,
-            grasp=[round(float(v), 3) for v in grasp.p])
-        res = common.arm_move(env, planner, pre, who=WHO,
-                              stage=f"pre-grasp (depth {depth})", tries=3)
-        if res == -1:
-            say(env, "pre-grasp refused", depth=depth)
-            continue
-        res = common.arm_move(env, planner, grasp, who=WHO,
-                              stage=f"grasp (depth {depth})", tries=3)
-        if res == -1:
-            say(env, "grasp pose refused", depth=depth)
-            planner.planner.update_from_simulation()
-            continue
-        res = planner.close_gripper(t=12)
-        if bool(_np(task.agent.is_grasping(task.cup)).any()):
-            say(env, "cup in the gripper", depth=depth)
-            grasped = True
-            break
-        say(env, "close missed", depth=depth)
-        planner.open_gripper()
-        planner.planner.update_from_simulation()
-    if not grasped:
-        return fail(env, "grasp the cup off the shelf",
-                    tried=[float(d) for d in SIDE_GRASP_DEPTHS])
-    planner.planner.update_from_simulation()
-    common.hold_object_in_planner(env, planner, task, task.cup, held=True, who=WHO)
-
-    # -- STAGE 3: unshelve, retract through the opening, lower to the counter ------
-    # The W13 exit profile verbatim. Each leg re-reads the TCP: the previous leg's
-    # refinement decides where this one starts.
-    tcp = task.agent.tcp.pose.sp
-    res = common.arm_move(
-        env, planner, sapien.Pose(p=np.asarray(tcp.p) + [0, 0, UNSHELVE_DZ], q=tcp.q),
-        who=WHO, stage="unshelve", tries=3)
-    planner.planner.update_from_simulation()
-
-    tcp = task.agent.tcp.pose.sp
-    # base_link, not robot.pose: ds_fetch's root pose is the identity — the base
-    # lives in qpos[0:2] — and reading robot.pose sent the first retract to
-    # y=+0.55, through the kitchen wall, with the attached cup reported colliding
-    # against it. base_link is where the oracles read the base everywhere.
-    base_y = float(_np(task.agent.base_link.pose.p).reshape(-1, 3)[0][1])
-    res = common.arm_move(
-        env, planner,
-        sapien.Pose(p=[float(tcp.p[0]), base_y + RETRACT_REACH, float(tcp.p[2])],
-                    q=tcp.q),
-        who=WHO, stage="retract out of the cabinet", tries=3)
-    planner.planner.update_from_simulation()
-
-    # Back the base off before the hover: the place target sits 0.52 m from the
-    # grasp dock, and a horizontal grip at that reach re-runs the close-and-high
-    # refusal (`joint limit at index [3]` measured on the first run). Backing to
-    # ~0.78 m of reach reproduces W13's hover geometry exactly, and a base move
-    # under a live grasp is the solver's normal execution path (W12: the gripper
-    # state is re-emitted every step of `follow_moving_forward`).
-    say(env, "back the base off", delta=-0.25)
-    res = planner.move_forward_delta(-0.25)
-    if res == -1:
-        # The planned back-off is a screw over base and arm together, and it is
-        # refused when the grasp left a wrist joint on its limit (`joint limit at
-        # index [11]`, 1101/1102 under pd_joint_delta_pos, 2026-09-09) — then the hover
-        # from the close dock runs into the close-and-high refusal this back-off
-        # exists to avoid. Backing up needs no plan: the base drives straight back
-        # with the arm held, the cup rides along in the gripper (`drive_straight`).
-        say(env, "back-off refused; driving straight back instead", delta=-0.25)
-        res = planner.drive_straight(-0.25, v=0.10)
-    planner.planner.update_from_simulation()
-
-    target = _np(task.place_target).reshape(-1, 3)[0]
-    tcp = task.agent.tcp.pose.sp
-    res = common.arm_move(
-        env, planner,
-        sapien.Pose(p=[float(target[0]), float(target[1]), HOVER_Z], q=tcp.q),
-        who=WHO, stage="hover over the place target", tries=3)
-    if not bool(_np(task.agent.is_grasping(task.cup)).any()):
-        say(env, "MISSED: the cup left the gripper on the way down")
-        return res
-    planner.planner.update_from_simulation()
-
-    # Descend until the cup's mesh bottom is PLACE_DROP above the counter. The
-    # cup-to-TCP offset is read here, from the still moment, not assumed.
-    mesh = task.cup.get_first_collision_mesh(to_world_frame=True)
-    bottom = float(np.asarray(mesh.bounds)[0][2])
-    tcp = task.agent.tcp.pose.sp
-    drop = bottom - (float(target[2]) + PLACE_DROP)
-    res = common.arm_move(
-        env, planner,
-        sapien.Pose(p=[float(tcp.p[0]), float(tcp.p[1]), float(tcp.p[2]) - drop],
-                    q=tcp.q),
-        who=WHO, stage="descend to the counter", tries=3)
-
-    # -- STAGE 4: release, back off, settle ----------------------------------------
-    res = planner.open_gripper()
-    common.hold_object_in_planner(env, planner, task, task.cup, held=False, who=WHO)
-    tcp = task.agent.tcp.pose.sp
-    back = common.arm_move(
-        env, planner,
-        sapien.Pose(p=[float(tcp.p[0]), float(tcp.p[1]) - 0.15, float(tcp.p[2]) + 0.10],
-                    q=tcp.q),
-        who=WHO, stage="back off", tries=2)
-    if back != -1:
-        res = back
-        if common.stopped_by_horizon(planner):
-            return res
-
-    # -- STAGE 5 (require_door_closed only): close the door behind you -------------
-    # Gated on the config like stage 1b, so tasks without the requirement run a
-    # byte-identical path. The success predicate needs the door at or under
-    # door_closed_rad AT the moment the place predicates hold, so the close comes
-    # after the place and before the settle that lets the verdict latch.
-
-    res = planner.idle_steps(t=SETTLE_STEPS)
-
-    info = res[-1]
-    ok = _b(info, "success")
-    say(env, "episode over", success=ok,
-        on_counter=_b(info, "on_counter"), settled=_b(info, "settled"),
-        xy=round(float(_np(info["xy_distance"]).reshape(-1)[0]), 3))
-    return res
-
-
 def plan_joints(env, planner, task, targets: dict, *, label: str,
                 qpos_step: float | None = None):
     return common.plan_joints(
@@ -1788,16 +1597,83 @@ def ready_by_line(env, planner, task, ready, *, drive: float, grasp,
     return -1
 
 
-
-from planners.runner import main as run_main
-from utils.task_registry import spec as task_spec
-from utils.jsonable import to_numpy as _np
-from utils.jsonable import info_flag as _b
+#: Finger sum below which the pads hold nothing (metres of jaw separation).
+FINGER_EMPTY_M = 0.008
 
 
-def main(argv=None):
-    return run_main(task_spec("planners.cabinet_retrieval_planner"), solve, argv)
+def pull_hinge_arc(env, planner, task, articulation_name, joint_name, *, target_rad,
+                   who: str = "oracle", v_handle: float = 0.05, max_steps: int = 400,
+                   stall_window: int = 50, stall_eps: float = 0.01, anchor=None,
+                   open_dir: int = 1):
+    """Drive the gripped handle along its hinge arc until target, slip, or stall."""
+    if int(open_dir) not in (1, -1):
+        raise ValueError(f"pull hinge arc: open_dir must be +1 or -1, got {open_dir!r}")
+    open_dir = int(open_dir)
+    if anchor is None:
+        try:
+            anchor = common.hinge_anchor(task, articulation_name, joint_name)
+        except (ValueError, KeyError, IndexError) as exc:
+            return common.fail(env, who, f"pull hinge arc: anchor unreadable ({exc})")
+    anchor_xy, sense = anchor
 
+    fingers = common._np(task.agent.robot.get_qpos()).reshape(-1)[-2:]
+    if float(fingers.sum()) <= FINGER_EMPTY_M:
+        return common.fail(env, who, "pull hinge arc: nothing between the pads",
+                           fingers=[round(float(f), 4) for f in fingers])
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        articulation = task.scene.articulations[articulation_name]
+        names = [joint.name for joint in articulation.get_active_joints()]
+        index = names.index(joint_name)
+    except (KeyError, ValueError) as exc:
+        return common.fail(env, who, f"pull hinge arc: joint unresolvable ({exc})")
+
+    def read_rad() -> float:
+        return float(common._np(articulation.get_qpos()).reshape(-1)[index])
+
+    start_rad = read_rad()
+    if open_dir * float(target_rad) <= open_dir * start_rad:
+        return common.fail(env, who, "pull hinge arc: target not ahead of the start",
+                           target_rad=round(float(target_rad), 3),
+                           start_rad=round(start_rad, 3), open_dir=open_dir)
+
+    common.say(env, who, "pull hinge arc", target_rad=round(float(target_rad), 3),
+               anchor=[round(float(v), 3) for v in anchor_xy], sense=sense,
+               open_dir=open_dir, start_rad=round(start_rad, 3))
+
+    history: list[float] = []
+    aperture: list[float] = []
+    reason = ["planner-stop"]
+
+    def stop() -> bool:
+        theta = read_rad()
+        history.append(theta)
+        if open_dir * theta >= open_dir * float(target_rad):
+            reason[0] = "target"
+            return True
+        current_fingers = common._np(task.agent.robot.get_qpos()).reshape(-1)[-2:]
+        aperture.append(float(current_fingers.sum()))
+        if float(current_fingers.sum()) <= FINGER_EMPTY_M:
+            reason[0] = "slipped"
+            return True
+        if (len(history) >= stall_window
+                and open_dir * (history[-1] - history[-stall_window]) < stall_eps):
+            reason[0] = "stalled"
+            return True
+        return False
+
+    result = planner.follow_arc(anchor_xy, sense * open_dir, v_handle=v_handle,
+                                max_steps=max_steps, stop_when=stop)
+    if result == -1:
+        return common.fail(env, who, "pull hinge arc: no step was taken")
+    if common.stopped_by_horizon(planner):
+        return result
+    if reason[0] == "planner-stop" and len(history) >= max_steps:
+        reason[0] = "max-steps"
+    common.say(
+        env, who, "pull hinge arc done", rad=round(read_rad(), 3), why=reason[0],
+        **({"door_tail": [round(v, 3) for v in history[-30:]],
+            "aperture_tail": [round(v, 4) for v in aperture[-30:]]}
+           if reason[0] in ("slipped", "stalled") else {}),
+    )
+    return result

@@ -4,35 +4,41 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import h5py
 import numpy as np
 
-DATASET_REPO_ID = "MIKASA-Robo-MMM/MIKASA-Robo-MMM"
+from robots.fetch.actions import ACTION_NAMES as _ACTION_NAMES  # noqa: E402
+from utils.policy_contract import (  # noqa: F401  (re-export: one import site for callers)
+    ACTION_DIM,
+    ACTION_REPEAT,
+    CAMERAS,
+    CONTROL_FPS,
+    CONTROL_MODE,
+    DATASET_REPO_ID,
+    POLICY_FPS,
+    ROBOT,
+    STATE_DIM,
+    policy_metadata,
+)
+from utils.task_registry import TASKS as _TASKS  # noqa: E402  (kept beside its use)
+
+if TYPE_CHECKING:  # h5py is only needed to read traces, not to describe the contract
+    import h5py
+
+if len(_ACTION_NAMES) != ACTION_DIM:
+    raise RuntimeError("Fetch action contract disagrees with the policy contract")
+
 # The HF root repo contains six independent task datasets. This inventory defines
 # dataset scope, not executable profile availability; profile.py:TASKS is narrower.
 # Derived from the registry so a renamed planner module moves the dataset with it:
 # the key is the dataset's own name, which is not always the task key.
-from robots.fetch.actions import ACTION_NAMES as _ACTION_NAMES  # noqa: E402
-from utils.task_registry import TASKS as _TASKS  # noqa: E402  (kept beside its use)
-
 # The order is the HF root listing's, not the registry's: it is the order the
 # datasets appear to a reader of the hub repo.
 DATASET_ORDER = ("takeitback", "veggie", "samedrawer", "seasondish", "cabinetsearch", "depthrecall")
 _BY_DATASET = {spec.dataset_key: spec for spec in _TASKS.values() if spec.dataset_key}
 DATASET_TASK_PLANNERS = {
     key: _BY_DATASET[key].planner_module for key in DATASET_ORDER
-}
-
-ROBOT = "ds_fetch"
-CONTROL_MODE = "pd_joint_pos"
-CONTROL_FPS = 20
-POLICY_FPS = 10
-ACTION_REPEAT = CONTROL_FPS // POLICY_FPS
-CAMERAS = {
-    "left_base_camera_link": (256, 256, 3),
-    "right_base_camera_link": (256, 256, 3),
-    "fetch_hand": (128, 128, 3),
 }
 ACTION_NAMES = list(_ACTION_NAMES)
 
@@ -69,7 +75,7 @@ def held_actions(actions: np.ndarray) -> np.ndarray:
     return np.repeat(actions[::ACTION_REPEAT], ACTION_REPEAT, axis=0)
 
 
-def episode_summary(trajectory: h5py.Group) -> dict:
+def episode_summary(trajectory: "h5py.Group") -> dict:
     """Summarize actual control-step flags; ever-success is not final success."""
     n = len(trajectory["actions"])
     successes = np.asarray(trajectory["success"][:], dtype=bool)
@@ -105,6 +111,8 @@ def recording_info(path: Path, *, stage: str) -> dict:
     episode = meta["episodes"][0]
     if episode["episode_id"] != 0 or episode["control_mode"] != CONTROL_MODE:
         raise ValueError("Unexpected episode id or controller")
+    import h5py
+
     with h5py.File(path, "r") as h5:
         if set(h5) != {"traj_0"}:
             raise ValueError("Incomplete single-episode H5")

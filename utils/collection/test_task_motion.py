@@ -113,8 +113,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from planners.oracle.oracle_season_dish import ArmKinematics
 from planners.season_dish_planner import (
-    ArmKinematics,
     NAMES,
     TEMPLATES,
     UNROLLED_CARRY_TARGETS,

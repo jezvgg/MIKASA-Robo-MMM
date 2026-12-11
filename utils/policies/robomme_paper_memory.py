@@ -1,4 +1,8 @@
-"""Paper max-pooling memory buffer for the pinned RoboMME implementation.
+"""Runtime patch: paper max-pooling memory buffer over the `third_party/robomme` submodule.
+
+This module is a patch/adapter, not a fork: it subclasses the submodule's
+`MemoryBuffer` so serving and training pool the way the paper describes while the
+checkout stays at its pin.
 
 Adapted from Apache-2.0 RoboMME ecf086c3 shared/mem_buffer.py:add_buffer.
 The release stores pool_type but never passes it into pool_tokens_to_size; this

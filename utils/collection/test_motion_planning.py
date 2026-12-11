@@ -287,7 +287,7 @@ def test_goal_branch_filters_ik_candidates():
 # Source group: test_search_budget.py
 import time
 import pytest
-from planners.season_dish_planner import SearchBudget, PlanningBudgetExceeded
+from planners.oracle.oracle_season_dish import SearchBudget, PlanningBudgetExceeded
 
 def test_nested_planning_counts_once_and_excludes_physics():
     now=[0.];b=SearchBudget(120,clock=lambda:now[0])

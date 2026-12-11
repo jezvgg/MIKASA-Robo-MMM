@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import torch
 from mani_skill.utils.geometry.rotation_conversions import axis_angle_to_quaternion
@@ -138,19 +140,39 @@ def load_pinned_kitchen(
     return counters, cabinets, door
 
 
-def yaw_quat(b: int, *, random_yaw: bool = True) -> torch.Tensor:
-    """`(b, 4)` quaternion with only a yaw: random in `[0, 2pi)` or zero.
+def yaw_quat(yaw: torch.Tensor) -> torch.Tensor:
+    """`(b, 4)` quaternion with only a yaw, from `(b,)` angles in radians.
 
-    The three prop-randomising scenes kept this function byte-identically; DepthRecall
-    needs the deterministic (zero-yaw) variant so its upright test speaks about
-    standing, not about a spin.
+    The caller owns the angles because they have to come from the episode RNG: the
+    scenes need the same draw twice (three props, one layout), and `torch.rand` is
+    not reproducible from a seed alone (`sapien_env` seeds the torch generator only
+    when a seed was passed).
     """
-    import math
-
-    yaw = torch.rand(b) * 2 * math.pi if random_yaw else torch.zeros(b)
+    yaw = torch.as_tensor(yaw, dtype=torch.float32).reshape(-1)
+    b = yaw.numel()
     return torch.stack(
         [torch.cos(yaw / 2), torch.zeros(b), torch.zeros(b), torch.sin(yaw / 2)], dim=1
     )
+
+
+def place_robot_start(task, env_idx, x, y, yaw_deg, jitter,
+                      jitter_x, jitter_y, jitter_yaw):
+    """Write the episode's jittered start into the Fetch root qpos (joints 0-2).
+
+    Fetch is driven through root_x/root_y/root_z_rotation (`fetch.urdf`), so its
+    start pose is those three joints, not `robot.pose`. `jitter` is the `(b, 3)`
+    draw in [-1, 1] from the episode RNG: x/y scaled by `jitter_x`/`jitter_y`
+    metres, yaw by `jitter_yaw` radians about `yaw_deg`. `x`/`y` may be scalars or
+    per-env tensors.
+    """
+    b = jitter.shape[0]
+    x = torch.as_tensor(x, dtype=torch.float32).reshape(-1)
+    y = torch.as_tensor(y, dtype=torch.float32).reshape(-1)
+    q = task.agent.robot.get_qpos()
+    q[env_idx, 0] = (x if x.numel() == b else x.expand(b)) + jitter[:, 0] * jitter_x
+    q[env_idx, 1] = (y if y.numel() == b else y.expand(b)) + jitter[:, 1] * jitter_y
+    q[env_idx, 2] = math.radians(float(yaw_deg)) + jitter[:, 2] * jitter_yaw
+    task.agent.robot.set_qpos(q[env_idx])
 
 
 def restore_fetch_rest(task, env_idx, *, root_pose=None, qpos=None):

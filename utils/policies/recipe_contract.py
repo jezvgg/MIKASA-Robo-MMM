@@ -1,7 +1,10 @@
 """Read versioned author recipes without disguising a smoke run as reproduction.
 
-This module does not build models or launch training. Unknown paper details stay
-unknown, and the caller cannot override a freeze-map/loss under the smoke API.
+Every configuration names one pinned `third_party/*` submodule (or that submodule's
+released checkpoint); there is no recipe for a policy the repository does not
+vendor. This module does not build models or launch training: unknown paper
+details stay unknown, and the caller cannot override a freeze map or a loss under
+the smoke API.
 """
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ from pathlib import Path
 CONTRACT_PATH = Path(__file__).parent / "recipes" / "author_recipes.json"
 CONFIGURATIONS = (
     "robomme_pi05", "robomme_framesamp_modul", "robomme_tokendrop_modul",
-    "hamlet_cogact", "memoryvla", "ponderpounce",
+    "hamlet_gr00t", "memoryvla",
 )
 
 
@@ -21,7 +24,16 @@ def load_contract(path: Path = CONTRACT_PATH) -> dict:
     if contract.get("schema_version") != 1:
         raise ValueError("unsupported author recipe schema")
     if set(contract["configurations"]) != set(CONFIGURATIONS):
-        raise ValueError("author contract must contain exactly six configurations")
+        raise ValueError("author contract must contain exactly the vendored configurations")
+    for name, recipe in contract["configurations"].items():
+        if recipe["source"] not in contract["sources"]:
+            raise ValueError(f"{name} names an undeclared source")
+        source = contract["sources"][recipe["source"]]
+        pinned = source.get("submodule") or source.get("checkpoint")
+        if not pinned:
+            raise ValueError(f"{recipe['source']} is not backed by a pin")
+        if "submodule" in source and not source["submodule"].startswith("third_party/"):
+            raise ValueError(f"{recipe['source']} must live under third_party/")
     if contract["rules"]["smoke_optimizer_steps_per_mandatory_stage"] != 3:
         raise ValueError("the approved smoke contract requires exactly three updates")
     if contract["rules"]["lora_in_author_recipes"]:

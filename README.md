@@ -22,15 +22,12 @@ uv run python -m planners.myrobocasa_takeit_planner --help
 
 | Environment | Planner module | Control mode |
 |---|---|---|
-| `MyRoboCasa-v1` | `myrobocasa_planner` | `pd_joint_pos` |
+| `MikasaSameDrawer-v0` | `same_drawer_planner` | `pd_joint_pos` |
+| `MikasaCabinetSearch5-v0` | `cabinet_search_planner` | `pd_joint_pos` |
+| `MikasaSeasonDish-v0` | `season_dish_planner` | `pd_joint_pos` |
+| `MikasaDepthRecall-v1` | `depth_recall_v1_planner` | `pd_joint_pos` |
 | `MyRoboCasa_TakeItBack-v1` | `myrobocasa_takeit_planner` | `pd_joint_pos` |
 | `MyRoboCasa_FridgeVeggies-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
-| `MikasaSeasonDish-v0` | `season_dish_planner` | `pd_joint_pos` |
-| `MikasaWaterPlants-v0` | `water_plants_planner` | `pd_joint_pos` |
-| `MikasaCabinetRetrieval-v0` | `cabinet_retrieval_planner` | `pd_joint_pos` |
-| `MikasaCabinetSearch5-v0` | `cabinet_search_planner` | `pd_joint_pos` |
-| `MikasaSameDrawer-v0` | `same_drawer_planner` | `pd_joint_pos` |
-| `MikasaDepthRecall-v1` | `depth_recall_v1_planner` | `pd_joint_pos` |
 
 Запуск одного сида. У каждого планировщика один и тот же CLI (реестр задач —
 `utils/task_registry.py`, общий раннер — `planners/runner.py`):
@@ -38,7 +35,7 @@ uv run python -m planners.myrobocasa_takeit_planner --help
 ```bash
 MS_ASSET_DIR=$HOME/.maniskill PYTHONPATH=. \
   .venv/bin/python -m planners.season_dish_planner --seed 435 --no-video
-.venv/bin/python -m planners.season_dish_planner --list-tasks   # все 9 задач
+.venv/bin/python -m planners.season_dish_planner --list-tasks   # все 6 профилированных задач
 ```
 
 `--help` печатает общий набор флагов (`--seed`, `--scene-idx`, `--control-mode`,

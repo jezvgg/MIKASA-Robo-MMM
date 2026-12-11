@@ -34,7 +34,7 @@ import numpy as np
 import sapien
 
 from robots.fetch.actions import ARM_JOINTS
-from robots.fetch.utils import slerp as _slerp
+from robots.fetch.utils import slerp
 
 #: b1k ``plan_descent`` refuses a 2 cm step whose joints move more than this.
 JUMP_RAD = 0.6
@@ -97,7 +97,7 @@ def line_poses(hard: sapien.Pose, easy: sapien.Pose, step: float = STEP_M) -> li
     a = np.asarray(hard.p, dtype=float)
     b = np.asarray(easy.p, dtype=float)
     n = max(1, int(math.ceil(float(np.linalg.norm(b - a)) / step - 1e-6)))  # float32 poses
-    return [sapien.Pose(p=a + (b - a) * k / n, q=_slerp(hard.q, easy.q, k / n)) for k in range(1, n + 1)]
+    return [sapien.Pose(p=a + (b - a) * k / n, q=slerp(hard.q, easy.q, k / n)) for k in range(1, n + 1)]
 
 
 @dataclass

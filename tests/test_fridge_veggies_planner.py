@@ -10,6 +10,7 @@ import torch
 
 from planners import myrobocasa_fridge_veggies_planner as staged
 from robots.fetch.ds_fetch import DSFetch
+from utils.mikasa.execution_noise import ExecutionNoise
 
 
 def test_scene_ready_pose_preserves_other_joints_and_unreset_rows():
@@ -90,7 +91,14 @@ def _navigation_env(position, yaw=np.pi / 2):
     )
     env = Mock(unwrapped=scene)
     env.log_motion.side_effect = lambda _, fn, *args, **kwargs: fn(*args, **kwargs)
-    planner = Mock(gripper_state=1.0, ARM_SCREW_GOAL_TOLERANCE=(0.02, 0.1))
+    planner = Mock(
+        gripper_state=1.0, ARM_SCREW_GOAL_TOLERANCE=(0.02, 0.1),
+        truncated=False, supports_execution_noise=True,
+    )
+    planner._compose.side_effect = (
+        lambda arm, body, base: np.hstack([arm, planner.gripper_state, body, base])
+    )
+    planner._step.side_effect = env.step
     return env, planner, place
 
 
@@ -209,6 +217,7 @@ def _check_route(
         patch.object(
             staged, "_sample_waypoint_offsets", return_value=waypoint_offsets
         ),
+        patch.object(staged, "configure_execution_noise") as configure_noise,
         patch.object(staged, "_yaw_base_to", side_effect=turn),
         patch.object(staged, "_drive_straight_to_point", side_effect=drive),
         patch.object(staged, "_grasp_and_lift", side_effect=grasp_gate) as grasp,
@@ -226,10 +235,11 @@ def _check_route(
     env.add_step_observer.assert_called_once_with(checker.callback)
     env.remove_step_observer.assert_called_once_with(checker.callback)
     assert not hasattr(env.unwrapped, "_veggie_episode_checkers")
-    assert planner.action_noise == staged.EXECUTION_ACTION_NOISE
-    assert planner.noise_hold == staged.EXECUTION_NOISE_HOLD
-    planner.set_execution_noise_seed.assert_called_once_with(3)
-    assert planner.execution_noise_enabled is False
+    configure_noise.assert_called_once_with(
+        planner, env, 3,
+        action_noise=staged.EXECUTION_ACTION_NOISE,
+        noise_hold=staged.EXECUTION_NOISE_HOLD,
+    )
     assert len(drives) == 1
     assert len(turns) == (1 if stalled else 2)
     if not stalled:
@@ -697,7 +707,9 @@ def test_face_pot_rejects_lost_grasp():
 
 def _payload_hover_fixture(failed_move=False, lost_grasp=False, hover_offset_m=0.0):
     env, planner, veggie, commands = _pot_fixture()
-    planner.execution_noise_enabled = False
+    planner.execution_noise = ExecutionNoise(
+        seed=0, action_noise=0.001, noise_hold=10, log=lambda *args, **kwargs: None
+    )
     planner.waypoint_offsets = {"wp14_hover_clearance_m": hover_offset_m}
     env.execution_noise_states = []
     env.hover_targets = []
@@ -718,7 +730,7 @@ def _payload_hover_fixture(failed_move=False, lost_grasp=False, hover_offset_m=0
         ]))
 
     def hover(pose, **kwargs):
-        env.execution_noise_states.append(planner.execution_noise_enabled)
+        env.execution_noise_states.append(planner.execution_noise.stage)
         env.hover_targets.append(np.array(pose.p, copy=True))
         assert kwargs["disable_lift_joint"] is True
         np.testing.assert_array_equal(pose.q, agent.tcp.pose.sp.q)
@@ -749,8 +761,8 @@ def test_payload_hover_centres_vegetable_with_rim_clearance():
     assert not commands
     planner.open_gripper.assert_not_called()
     assert planner.static_manipulation.call_count == 2
-    assert env.execution_noise_states == [True, False]
-    assert planner.execution_noise_enabled is False
+    assert env.execution_noise_states == ["carry vegetable to pot hover", None]
+    assert planner.execution_noise.stage is None
     np.testing.assert_allclose(
         env.hover_targets[0][:2], env.hover_targets[1][:2], atol=1e-6
     )
@@ -950,13 +962,18 @@ def _torso_hold_fixture(move=True):
     planner = SimpleNamespace(
         gripper_state=1,
         planner=SimpleNamespace(update_from_simulation=lambda: None),
+        truncated=False,
     )
+    planner._compose = lambda arm, body, base: np.hstack(
+        [arm, planner.gripper_state, body, base]
+    )
+    planner._step = env.step
     return env, planner, actions, events
 
 
 def test_fixed_goal_torso_hold_survives_measured_state_changes():
-    env, planner, actions, events = _torso_hold_fixture()
-    result = staged._hold_torso_absolute(env, planner, 0.21)
+    env, planner, actions, _ = _torso_hold_fixture()
+    result = staged.hold_torso_at(env, planner, 0.21, tolerance=0.002, stable_steps=5)
     assert result["converged"] and result["steps"] < 80
     assert len(actions) == result["steps"]
     for action in actions:
@@ -964,12 +981,12 @@ def test_fixed_goal_torso_hold_survives_measured_state_changes():
         np.testing.assert_allclose(action[:7], np.arange(1, 8) * 0.1)
         np.testing.assert_allclose(action[8:11], [0.12, -0.05, 0.21])
         assert action[7] == 1 and np.array_equal(action[11:], [0, 0])
-    assert events[-1][1]["error_m"] <= 0.002
+    assert result["error_m"] <= 0.002
 
 
 def test_torso_hold_is_bounded_when_controller_does_not_move():
     env, planner, actions, _ = _torso_hold_fixture(move=False)
-    result = staged._hold_torso_absolute(env, planner, 0.21, max_steps=7)
+    result = staged.hold_torso_at(env, planner, 0.21, max_steps=7)
     assert len(actions) == result["steps"] == 7
     assert not result["converged"] and result["error_m"] > 0.01
 

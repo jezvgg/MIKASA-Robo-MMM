@@ -16,12 +16,13 @@ import threading
 
 import numpy as np
 
-CAMERAS = ("left_base_camera_link", "fetch_hand", "right_base_camera_link")
+from utils.policy_contract import ACTION_DIM, CAMERAS as _CAMERAS, POLICY_FPS, STATE_DIM
+
+# The recording contract's camera order: base left, base right, hand.
+CAMERAS = tuple(_CAMERAS)
 # Multitask corpus: one policy over every exported task folder in the dataset root.
 TASKS = ("cabinetsearch", "depthrecall", "samedrawer", "seasondish", "takeitback", "veggie")
-STATE_DIM = 12
-ACTION_DIM = 13
-FPS = 10
+FPS = POLICY_FPS
 
 
 @dataclass(frozen=True)

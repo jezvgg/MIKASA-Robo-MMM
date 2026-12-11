@@ -1,4 +1,4 @@
-"""Read-only evidence for DATASET_CHECKLIST.md; unmeasured items remain UNKNOWN.
+"""Read-only evidence for the dataset checklist; unmeasured items remain UNKNOWN.
 
 Run in the isolated LeRobot export environment. Never repair actions in a dataset:
 planner changes need fresh physical rollouts and replay qualification.

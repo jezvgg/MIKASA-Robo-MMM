@@ -14,6 +14,7 @@ from mani_skill.utils.scene_builder.robocasa.objects.kitchen_objects import (
 from mani_skill.utils.structs import Actor, Pose
 
 from utils.scene_utils import degree_to_quanterion, get_actor_size
+from utils.robocasa_utils import load_objaverse_actor, objaverse_index
 from utils.fridge_picture import FridgePictures
 from utils.mikasa.assisted_grasp import AssistedGraspTask
 
@@ -25,6 +26,11 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
     """Robot spawns in front of the fridge; the fridge door shows a photo of
     one of the NUM_VEGGIES different vegetables sitting on the counter (the
     target, re-picked every episode). A pot also lies on the counter."""
+
+    INSTRUCTIONS = (
+        "Look at the picture on the fridge door, find that vegetable on the "
+        "counter and put it into the pot.",
+    )
 
     # Match the planner's start in every ordinary reset, including validation.
     ROBOT_FRONT_DISTANCE = 1.15
@@ -61,7 +67,6 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
     STATIC_AV_MAX = 0.5
     VEG_GAP = 0.03  # min center distance between vegetables (m)
     PLATE_MARGIN = 0.03  # extra min distance from vegetables to the plate (m)
-    MAX_SAMPLE_ATTEMPTS = 500
 
     # Wall cabinets overhang the counter's back (front face at CAB_FRONT_Y), so
     # anything that must be lifted is confined to the front strip; same fix as
@@ -122,9 +127,6 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
                 pool.append((cat, objcat, pairs))
         return pool
 
-    def _counter_top(self) -> float:
-        return self.counter_pos[2] + self.counter_size[2] / 2
-
     def _load_scene(self, options: dict):
         super()._load_scene(options)  # RoboCasa kitchen, counter pos/size
         rng = self._main_rng
@@ -133,20 +135,19 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
             pool[i] for i in rng.choice(len(pool), self.NUM_VEGGIES, replace=False)
         ]
 
-        loader = self.scene.create_mjcf_loader()
-        loader.visual_groups = [1]
         top = self._counter_top()
         spawn = [self.counter_pos[0], self.counter_pos[1], top + 1.0]
+        gripper_limited = (
+            "cucumber", "squash", "eggplant", "sweet_potato", "onion", "corn",
+        )
 
         self.veggies, self.veggie_halves, textures = [], [], []
         self.veg_quats = []
         for cat, objcat, pairs in chosen:
             path, image = pairs[rng.randint(len(pairs))]
-            loader.scale = objcat.get_mjcf_kwargs()["scale"]
-            if cat in (
-                "cucumber", "squash", "eggplant", "sweet_potato", "onion",
-                "corn",
-            ):
+            instance = os.path.basename(os.path.dirname(path))
+            scale = float(objcat.get_mjcf_kwargs()["scale"])
+            if cat in gripper_limited:
                 # these categories have instances at or above the ds_fetch
                 # gripper's max opening (~5 cm), so the fingertip grasp is
                 # marginal and the lift fails ("Grasping failed entirely" on
@@ -154,13 +155,14 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
                 # the corn cob's 4.8 cm thickness squeezes at the max opening
                 # and slips out during the lift - "vegetable did not rise");
                 # reduce them ~20% so the fingers can wrap them
-                loader.scale *= 0.8
-            builder = loader.parse(path, package_dir=os.path.dirname(path))[
-                "actor_builders"
-            ][0]
-            builder.initial_pose = sapien.Pose(p=spawn)
-            veg = builder.build_dynamic(
-                name=f"veg_{os.path.basename(os.path.dirname(path))}"
+                scale *= 0.8
+            veg = load_objaverse_actor(
+                self,
+                cat,
+                f"veg_{instance}",
+                sapien.Pose(p=spawn),
+                index=objaverse_index(cat, instance),
+                scale=scale,
             )
             self.veggies.append(veg)
             self.veggie_halves.append(get_actor_size(veg) / 2)
@@ -214,16 +216,20 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
         # off the pot). The other two pan models have a clear bowl.
         pot_paths = [p for p in pl_objcat.mjcf_paths if "pan_22" not in p]
         pl_path = pot_paths[rng.randint(len(pot_paths))]
-        loader.scale = pl_objcat.get_mjcf_kwargs()["scale"]
-        plb = loader.parse(pl_path, package_dir=os.path.dirname(pl_path))[
-            "actor_builders"
-        ][0]
-        plb.initial_pose = sapien.Pose(p=spawn)
         # The pot is KINEMATIC (static): it has no movement physics - the
         # released vegetable's impact must not shove it around (the light
         # dynamic pot slid 0.6 m under the lemon's drop). The walls keep the
         # vegetable inside; it does not need to be pushed by anything.
-        self.plate = plb.build_kinematic(name="plate")
+        pl_instance = os.path.basename(os.path.dirname(pl_path))
+        self.plate = load_objaverse_actor(
+            self,
+            "pot",
+            "plate",
+            sapien.Pose(p=spawn),
+            index=objaverse_index("pot", pl_instance),
+            body_type="kinematic",
+            scale=float(pl_objcat.get_mjcf_kwargs()["scale"]),
+        )
         self.plate_half = get_actor_size(self.plate) / 2
         # Pot handles: the mjcf loader recenters the actor to its AABB
         # center, so the BOWL is offset from the actor origin toward the
@@ -269,6 +275,8 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
     # ------------------------------------------------------------------ #
 
     def _initialize_episode(self, env_idx: torch.Tensor, options: dict):
+        # Restores the kitchen fixtures (this task places the robot itself below).
+        self.scene_builder.initialize(env_idx)
         # re-pick the target vegetable and show only its fridge picture
         self._picture_target = int(self._main_rng.randint(self.NUM_VEGGIES))
         self.fridge_pictures.update(
@@ -277,9 +285,9 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
             env_idx,
         )
 
-        # BaseRoboCasaSimple._initialize_episode puts the robot behind the cup
-        # it randomises on the counter - this scene has no cup, and BaseEnv's own
-        # implementation is a no-op, so the spawn in front of the door is set here.
+        # BaseRoboCasaSimple spawns on the free floor, behind a cup it randomises
+        # on the counter - this scene has no cup and needs the start in front of
+        # the door, so the pose is set here after the base fixtures are restored.
         start = self.fridge_pictures.starts[0].copy()
         agent_pos = self.agent.robot.pose.p[0].cpu().numpy().copy()
         agent_pos[0] = start[0]
@@ -391,70 +399,4 @@ class MyRoboCasaFridgeVeggies(AssistedGraspTask, BaseRoboCasaSimple):
         plate_radius = 0.15
         on_plate = (xy_dist <= plate_radius) & (z_diff >= -0.06) & (z_diff <= 0.10)
         success = on_plate & (~is_grasped) & is_static
-        return dict(
-            success=success,
-            dbg_grasped=bool(is_grasped[0]),
-            dbg_static=bool(is_static[0]),
-            dbg_on_plate=bool(on_plate[0]),
-            dbg_xy=float(xy_dist[0]),
-            dbg_zd=float(z_diff[0]),
-            dbg_v=float(v[0]),
-            dbg_av=float(av[0]),
-        )
-
-    def _sample_separated_many(self, rng, halves, rects=None) -> list[np.ndarray]:
-        """One random [x, y] spot per object in the given rects (default: the
-        usable counter regions).
-
-        The front strip is thin (h ~0.04 m), so y is pinned to the rect's strip
-        center (proven clear of the counter edge and cabinet overhang, same as
-        MyRoboCasaSceneTakeItBack._sample_cup) and only x is sampled. Each
-        object gets its own rect when one fits; objects sharing a rect are
-        retried with pairwise separation by their inflated radii."""
-        if rects is None:
-            rects = self.usable_regions
-        radii = [float(np.linalg.norm(h[:2])) for h in halves]
-        order = sorted(range(len(halves)), key=lambda k: -radii[k])
-        placed: list[tuple[int, int, np.ndarray]] = []  # (rect idx, object idx, xy)
-        for k in order:
-            h = halves[k]
-            fit = [i for i, r in enumerate(rects) if r[1] - r[0] >= 2 * h[0]]
-            if not fit:
-                raise RuntimeError(f"Object {k} does not fit any counter region")
-            free = [i for i in fit if all(ri != i for ri, _, _ in placed)]
-            cand = free if free else fit
-            spot = None
-            for _ in range(self.MAX_SAMPLE_ATTEMPTS):
-                i = cand[rng.randint(len(cand))]
-                r = rects[i]
-                # y: the round vegetables ROLL north ~5-8 cm when they drop
-                # onto the counter, and the strip's north edge is only
-                # LIFT_CLEAR_GAP from the cabinet overhang - a vegetable
-                # sampled in the north half ends up UNDER the cabinet, where
-                # the arm cannot reach it (observed: cucumber rolled to
-                # y=-0.41 under the overhang, grasp IK failed on every
-                # stance). Sample the vegetables in the SOUTH part of the
-                # strip. The pot is kinematic (does not roll), but its BOWL
-                # must also stay south of the cabinet clear line; its AABB
-                # (with the long handle) is taller than the strip, so it
-                # overhangs the north no matter what - pin the ORIGIN (=
-                # the bowl center for the rotated pots) to the strip's south
-                # band, unconstrained by the AABB margin.
-                is_pot = k == len(halves) - 1
-                y_lo = r[2] if is_pot else r[2] + h[1]
-                y_hi = r[2] + (r[3] - r[2]) * 0.4
-                c = np.array([
-                    rng.uniform(r[0] + h[0], r[1] - h[0]),
-                    rng.uniform(y_lo, max(y_hi, y_lo + 0.005)),
-                ])
-                if all(
-                    np.linalg.norm(c - s) >= radii[k] + radii[j]
-                    for ri, j, s in placed
-                    if ri == i
-                ):
-                    spot = (i, c)
-                    break
-            if spot is None:
-                raise RuntimeError("Could not place all objects on the counter")
-            placed.append((spot[0], k, spot[1]))
-        return [s for _, _, s in sorted(placed, key=lambda p: p[1])]
+        return {"success": success}

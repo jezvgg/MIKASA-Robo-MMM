@@ -20,32 +20,24 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import contextmanager
-from functools import wraps
 import math
 import os
-import signal
 import time
-import xml.etree.ElementTree as ET
 
 import mplib
 import numpy as np
 import sapien
-from transforms3d.euler import euler2mat
 from transforms3d.quaternions import mat2quat
 
 from planners.oracle import oracle_common as common
 from planners.oracle import oracle_season_dish as season
+from robots.fetch.root_frame import _wrap_pi
 from planners.oracle.paths import (
-    dense_samples,
     execute_straight,
     path_clear,
     straight_plan,
 )
 from planners.oracle.oracle_season_dish import (
-    ArmKinematics,
-    PlanningBudgetExceeded,
-    SearchBudget,
-    PayloadTiltError,
     elbow_only,
     enforce_upright,
     install,
@@ -54,7 +46,6 @@ from planners.oracle.oracle_season_dish import (
     preview_roll_history,
     rotation,
     upright_path,
-    upright_wrist_candidates,
 )
 from robots.fetch.utils import attach_object, convert_object_name, unwrap_toward
 from utils.mikasa.execution_noise import configure_execution_noise, transfer_phase
@@ -421,10 +412,6 @@ NAMES = ('shoulder_lift_joint', 'upperarm_roll_joint', 'elbow_flex_joint',
 GEOMETRIES = ((0.,0.,.20,1),(30.,0.,.20,0),(30.,0.,.10,0),
               (30.,.01,None,0),(0.,0.,.20,0),(0.,0.,None,0),
               (-30.,0.,.20,0),(0.,0.,None,1))
-def _wrap(a):
-    return float((a + np.pi) % (2 * np.pi) - np.pi)
-
-
 def unrolled(template):
     """The same hand pose with the forearm rolled by pi and the wrist flexed the other way.
 
@@ -432,7 +419,7 @@ def unrolled(template):
     hand in the identical pose; the shoulder and elbow are unchanged.
     """
     sl, ua, el, fa, wf, wr = template
-    return (sl, ua, el, _wrap(fa + np.pi), -wf, _wrap(wr + np.pi))
+    return (sl, ua, el, _wrap_pi(fa + np.pi), -wf, _wrap_pi(wr + np.pi))
 
 
 def joint_margin(planner, task, q):
@@ -1729,11 +1716,7 @@ def _solve(
     obs, info = env.reset(seed=seed)
     seed_everything(seed)  # Python, numpy, torch and mplib's C++ RNG (seeding.py)
 
-    assert env.unwrapped.control_mode in (
-        "pd_joint_pos",
-        "pd_joint_pos_vel",
-        "pd_joint_delta_pos",
-    ), env.unwrapped.control_mode
+    assert env.unwrapped.control_mode == "pd_joint_pos", env.unwrapped.control_mode
 
     planner = planner_factory(env, debug, vis)
     install_search_budget(planner, env.unwrapped, 120.)

@@ -30,9 +30,8 @@ scripted solution twice, once reading `env.unwrapped.target_is_shaker` and once
 always taking the shaker. The task is only validated when the second scores about
 half the first at the same failed_motion_plan_rate.
 
-Conventions and the reasons for them: docs/writing-tasks.md and AGENTS.md
-"Writing a memory task". Where this file departs from template_task.py, the
-comment says why.
+Conventions and the reasons for them: `template_task.py`. Where this file departs
+from `template_task.py`, the comment says why.
 """
 
 from __future__ import annotations
@@ -48,20 +47,19 @@ import torch
 from mani_skill.envs.sapien_env import BaseEnv
 from mani_skill.sensors.camera import CameraConfig
 from mani_skill.utils import sapien_utils
-from mani_skill.utils.building import actors
 from mani_skill.utils.registration import register_env
 from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Actor, Pose
 
+from my_scenes.base_robocasa import DsFetchScene
 from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGraspTask
 from utils.mikasa.shake_counter import lean_from_down_deg, step_shakes, step_upright_hold
 from utils.fridge_picture import FridgePictures
 from pathlib import Path
 from transforms3d.euler import euler2quat
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, yaw_quat, restore_fetch_rest
+from utils.scene_utils import yaw_quat, restore_fetch_rest
 from utils.robocasa_utils import (
-    parking_pose,
     counter_frame,
     dock_pose_for,
     load_objaverse_actor,
@@ -77,8 +75,14 @@ ASSETS = Path(__file__).with_name("assets") / "season_salad"
 REFERENCE_COMPACT = {"torso_lift_joint": 0.3, "shoulder_pan_joint": -0.233678, "shoulder_lift_joint": 1.338583, "upperarm_roll_joint": 2.997733, "elbow_flex_joint": 2.2, "forearm_roll_joint": -3.0, "wrist_flex_joint": 0.842681, "wrist_roll_joint": -0.059605}
 
 
-def decorate_bowl(builder):
-    rng = np.random.default_rng(4816)  # Independent of task answers and episode RNG.
+DECOR_SEED = 4816
+"Fixed seed for the bowl's visual salad: decoration only, identical in every env."
+
+
+def decorate_bowl(builder, seed: int = DECOR_SEED):
+    # A local generator per call: the decoration is visual only, so it must not
+    # touch (or be touched by) the task answers and the episode RNG.
+    rng = np.random.default_rng(seed)
     leaf = str(ASSETS / "leaf.obj")
     tomato = str(ASSETS / "tomato_wedge.obj")
     for i in range(22):
@@ -488,13 +492,12 @@ class SeasonDishConfig:
     max_episode_steps=SeasonDishConfig.horizon,
     asset_download_ids=["RoboCasa"],
 )
-class SeasonDishTask(AssistedGraspTask, BaseEnv):
+class SeasonDishTask(AssistedGraspTask, DsFetchScene, BaseEnv):
     """Fetch the condiment the recipe asked for, and season the dish with it."""
 
-    # ds_fetch is what the planner in this repo actually drives. "none" is
-    # deliberately absent: it sets self.agent = None and every method below
-    # dereferences self.agent.
-    SUPPORTED_ROBOTS = ["ds_fetch", "fetch"]
+    # ds_fetch is the only robot this scene supports. "none" is deliberately
+    # absent: it sets self.agent = None and every method below dereferences it.
+    SUPPORTED_ROBOTS = ["ds_fetch"]
 
     # No compute_dense_reward in v1, so "dense" must not appear here — listing a
     # mode you did not implement raises on the first step, and implementing one
@@ -567,12 +570,6 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
             + self._along_np[0] * along
             + np.array([0.0, 0.0, height], dtype=np.float32)
         )
-
-    @property
-    def _default_sensor_configs(self):
-        # VLA observes only the three unchanged cameras mounted on DSFetch.
-        # Human-render cameras below remain available for diagnosis.
-        return []
 
     @property
     def _default_human_render_camera_configs(self):
@@ -648,20 +645,13 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
 
     # ------------------------------------------------------------------- load --
 
-    def _load_agent(self, options: dict):
-        # Spawn clear of the kitchen so gpu_init() is not resolving an
-        # interpenetration on frame one. The scene builder overwrites this pose
-        # with the RoboCasa standoff pose during build() anyway.
-        super()._load_agent(options, parking_pose(self))
-
     def _load_scene(self, options: dict):
         """Geometry and initial poses only.
 
         There is no `set_pose` anywhere in this method, and that is not style:
         `_reconfigure` runs `scene._setup()` immediately after, which re-applies
         `initial_pose` to every non-static actor and silently discards anything
-        positioned with `set_pose`. The lint checks for it by walking this
-        method's AST (tests/test_task_conventions.py:139).
+        positioned with `set_pose`.
         """
         super()._load_scene(options)
 
@@ -867,9 +857,6 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
             + np.array([0.0, 0.0, self.cfg.spawn_clearance], dtype=np.float32)
         )
 
-    def _fix_ds_fetch_collision_bits(self):
-        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
-
     def _assisted_grasp_objects(self):
         """The two condiments are picked up; the bowl stays where it is."""
         return [self.shaker, self.condiment_bottle]
@@ -908,9 +895,8 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         with torch.device(self.device):
             b = len(env_idx)
 
-            # Restores fixtures and, for robot_uids == "fetch", the robot. The lint
-            # walks this method's own source for the call (test_task_conventions.py:133),
-            # so it must appear here literally and not behind a helper.
+            # Restores the kitchen fixtures (and, for the literal uid "fetch", the
+            # robot). Called literally here, not behind a helper.
             self.scene_builder.initialize(env_idx)
 
             # The answer comes from the *episode* RNG, not torch. sapien_env.py:948-953
@@ -1010,8 +996,16 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
             shaker_pos = torch.where(side, left, right)
             bottle_pos = torch.where(side, right, left)
 
+            # Placement jitter and prop yaw come from the episode RNG, never
+            # torch.rand: sapien_env only seeds the torch generator when a seed was
+            # passed, so torch.rand is not reproducible from a seed.
+            jxy = torch.as_tensor(
+                np.asarray(rng.uniform(-1.0, 1.0, size=2)).reshape(b, 2),
+                dtype=torch.float32, device=self.device,
+            )
             jitter = lambda p: p + torch.cat(  # noqa: E731
-                [(torch.rand((b, 2)) - 0.5) * 2 * self.cfg.spawn_jitter_xy, torch.zeros((b, 1))],
+                [jxy * self.cfg.spawn_jitter_xy,
+                 torch.zeros((b, 1), device=self.device)],
                 dim=1,
             )
             # Mesh bottoms `spawn_clearance` above the surface (see _rest_lift_np).
@@ -1029,10 +1023,15 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
             # tilt predicate in evaluate() compares the body's +Z against world +Z,
             # and that is only a statement about "upright" if the spawn never rolls
             # or pitches the object.
-            self.bowl.set_pose(Pose.create_from_pq(p=bowl_pos, q=self._yaw_quat(b)))
-            self.shaker.set_pose(Pose.create_from_pq(p=shaker_pos, q=self._yaw_quat(b)))
+            prop_yaw = torch.as_tensor(
+                np.asarray(rng.uniform(0.0, 2 * math.pi, size=1)).reshape(b),
+                dtype=torch.float32, device=self.device,
+            )
+            yaw_q = yaw_quat(prop_yaw)
+            self.bowl.set_pose(Pose.create_from_pq(p=bowl_pos, q=yaw_q))
+            self.shaker.set_pose(Pose.create_from_pq(p=shaker_pos, q=yaw_q))
             self.condiment_bottle.set_pose(
-                Pose.create_from_pq(p=bottle_pos, q=self._yaw_quat(b))
+                Pose.create_from_pq(p=bottle_pos, q=yaw_q)
             )
 
             target_pos = torch.where(target_bits.unsqueeze(-1), shaker_pos, bottle_pos)
@@ -1204,10 +1203,6 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
             True,
         )
 
-    def _yaw_quat(self, b: int) -> torch.Tensor:
-        return yaw_quat(b)
-
-
     def _restore_robot(self, env_idx: torch.Tensor):
         q = self.agent.keyframes["rest"].qpos.copy()
         if getattr(self, "motion_parameters", {}).get("compact_initial_and_travel", False):
@@ -1304,9 +1299,9 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         pour_now = grasp_target & over_bowl & height_ok & tilted & distractor_ok
 
         # --- the hold and shake counters, idempotent within a step -------------
-        # evaluate() mutates, and three call sites invoke it out of band:
-        # myrobocasa_planner.py:284 and diagnose_task.py:58,108. Review §11 names
-        # exactly this hazard in TakeItBack, where placed_on_sink latches on any
+        # evaluate() mutates, and three call sites invoke it out of band: the
+        # TakeItBack planner's own step loop and the diagnostic harness. Those notes
+        # name exactly this hazard in TakeItBack, where placed_on_sink latches on any
         # stray get_info(). Advancing only when elapsed_steps has actually moved
         # makes a second call within the same step a no-op.
         step = self.elapsed_steps.to(torch.int32)
@@ -1340,9 +1335,8 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         # as CabinetSearch's `fail` does).
         overshaken = self.shake_count > self.num_shakes
 
-        # A brace literal, not dict(success=...): the convention check is
-        # `"dict(success=" in src.replace(" ", "")` (test_task_conventions.py:161),
-        # which a multi-line dict(...) call trips even when it returns intermediates.
+        # A brace literal, not dict(success=...): `success` is returned next to its
+        # intermediates, and a dict(...) call would hide that from a textual scan.
         return {
             "success": success,
             "fail": overshaken & ~success,
@@ -1465,7 +1459,7 @@ class SeasonDishTask(AssistedGraspTask, BaseEnv):
         "articulations" (sapien_env.py:1309-1327), so every task-added key is gone
         by the time it reaches here. template_task.py:276 indexes its key
         unconditionally and would raise KeyError on exactly the
-        env.set_state(env.get_state()) round trip AGENTS.md calls for.
+        env.set_state(env.get_state()) round trip.
 
         super() first, not last: it restores sim state, and the task's flags should
         land on a consistent scene.

@@ -2,7 +2,7 @@
 
 Paths come from the environment (see scripts/server.env.example):
     PI05_WORK                  work directory: assets/samedrawer/ (norm stats) and checkpoints/
-    SAMEDRAWER_DATASET_DIR     local copy of nurtayev-d/samedrawer-1000ep (LeRobot v3.0)
+    SAMEDRAWER_DATASET_DIR     local copy of the dataset's samedrawer/ task folder (LeRobot v3.0)
 No variable starts with MIKASA_: the simulator's pinned profile refuses those.
 """
 
@@ -26,8 +26,10 @@ from mikasa_pi05 import transforms as sd
 from mikasa_pi05.dataset import CAMERAS, FIRST_FRAME_KEY, ConcatDataset, SameDrawerDataset
 
 WORK = pathlib.Path(os.environ.get("PI05_WORK", "~/mikasa-pi05")).expanduser()
-HF_REPO_ID = "nurtayev-d/samedrawer-1000ep"
-HF_REVISION = "d126ebae7e8aa4217c2a61a5b08214fc75f1bdac"
+# The benchmark dataset holds one LeRobot v3.0 task folder per task; this baseline uses `samedrawer`.
+HF_REPO_ID = "MIKASA-Robo-MMM/MIKASA-Robo-MMM"
+HF_DATASET_FOLDER = "samedrawer"
+HF_REVISION = "903715888dbfb77a94261882bad0eb1149553652"
 FIRST_FRAME_CAMERA = "left_base_camera_link"
 ACTION_HORIZON = 10
 BASE_WEIGHTS = "gs://openpi-assets/checkpoints/pi05_base/params"
@@ -60,7 +62,8 @@ POLICY_METADATA = {
 
 
 def dataset_dir() -> pathlib.Path:
-    return pathlib.Path(os.environ.get("SAMEDRAWER_DATASET_DIR", WORK / "data/samedrawer-1000ep")).expanduser()
+    return pathlib.Path(
+        os.environ.get("SAMEDRAWER_DATASET_DIR", WORK / "data" / HF_DATASET_FOLDER)).expanduser()
 
 
 def make_dataset(data_config, action_horizon, model_config, *, root, first_frame_camera, episodes, load_images=True):
@@ -293,7 +296,7 @@ CONFIGS["memer_lowlevel_4xh100"] = _memer_config(
 CONFIGS["memer_lowlevel_smoke_1xh100"] = _memer_config(
     "memer_lowlevel_smoke_1xh100", batch_size=4, num_workers=4, num_train_steps=3, save_interval=3,
     keep_period=None, ema_decay=None)
-# One-GPU debug (owner 2026-10-22, vla/memer/debug_1gpu.sh): all six tasks, episodes 0-979 of each
+# One-GPU debug: all six tasks, episodes 0-979 of each
 # (980-999 held out for tests/check_memer_action_error.py), batch 32, 2000 steps, peak LR 1e-4 (4x
 # the full run's) for a quick learning signal, no EMA. Not the paper's recipe; a pipeline check.
 MEMER_DEBUG_TRAIN_EPISODES = tuple(range(980))
@@ -301,7 +304,7 @@ CONFIGS["memer_lowlevel_debug_1xh100"] = _memer_config(
     "memer_lowlevel_debug_1xh100", data=MemerLowLevelDataConfig(episodes=MEMER_DEBUG_TRAIN_EPISODES),
     batch_size=32, num_workers=6, num_train_steps=2_000, save_interval=2_000, keep_period=None, ema_decay=None,
     lr_schedule=_optimizer.CosineDecaySchedule(warmup_steps=100, peak_lr=1e-4, decay_steps=2_000, decay_lr=1e-5))
-# Four-GPU debug (vla/debug_4gpu.sh): the full run's config (batch 128 on 4 FSDP devices, its LR
+# Four-GPU debug: the full run's config (batch 128 on 4 FSDP devices, its LR
 # schedule, EMA) on episodes 0-979 of every task, so 980-999 stay held out for the check.
 CONFIGS["memer_lowlevel_debug_4xh100"] = _memer_config(
     "memer_lowlevel_debug_4xh100", data=MemerLowLevelDataConfig(episodes=MEMER_DEBUG_TRAIN_EPISODES),

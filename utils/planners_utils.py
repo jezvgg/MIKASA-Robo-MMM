@@ -2,56 +2,125 @@ import numpy as np
 import mplib
 
 from robots.fetch.actions import base_cmd as _base_cmd
+from robots.fetch.root_frame import _wrap_pi
 
 
-def lower_torso_smooth(env, planner, target_drop=0.17, total_steps=100, vis=False, arm_action=None, gripper_action=None):
-    """
-    Lower the torso slowly and smoothly by interpolating the height index.
+def heading(agent) -> float:
+    """World yaw of the robot base's x-axis, in radians."""
+    matrix = agent.base_link.pose.sp.to_transformation_matrix()
+    return float(np.arctan2(matrix[1, 0], matrix[0, 0]))
+
+
+def move_torso_to(env, planner, target_height, total_steps=100, vis=False,
+                  arm_action=None, gripper_action=None, hold_steps=0,
+                  settle_tolerance=None):
+    """Drive the lift joint to `target_height` (absolute), then optionally hold.
+
+    The ramp starts at the MEASURED height and is the one torso primitive: a
+    relative drop is `lower_torso_smooth`, an instantaneous set with a hold is
+    `retract_arm_lift_torso`. The arm is held at `arm_action` (default: the measured
+    arm) and the base at zero velocity, so only the lift joint moves.
+
+    Args:
+        hold_steps: extra steps commanded at the target after the ramp.
+        settle_tolerance: with `hold_steps`, stop holding as soon as the measured
+            height is within this distance of the target instead of using all of them.
+
+    Returns:
+        float: the measured lift height after the motion, and the planner world is
+        re-synced (`update_from_simulation`).
     """
     unw_env = env.unwrapped
+    agent = unw_env.agent
+    body = agent.controller.controllers["body"]
     if arm_action is None:
-        arm_action = unw_env.agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-    start_body_action = unw_env.agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
-    base_action = _base_cmd()
+        arm_action = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
+    arm_action = np.asarray(arm_action)
     if gripper_action is None:
         gripper_action = planner.gripper_state
+    body_start = body.qpos[0].cpu().numpy().copy()
+    start = float(body_start[2])
+    target = float(target_height)
+    total_steps = max(1, int(total_steps))
+
+    def command(height):
+        body_action = body_start.copy()
+        body_action[2] = height
+        planner._step(planner._compose(arm_action, body_action, _base_cmd()))
+        if vis and hasattr(unw_env, "render_human"):
+            unw_env.render_human()
+        return bool(planner.truncated)
 
     for step in range(total_steps):
-        fraction = (step + 1) / total_steps
-        current_drop = fraction * target_drop
-
-        body_action = start_body_action.copy()
-        body_action[2] -= current_drop
-
-        action = np.hstack([arm_action, gripper_action, body_action, base_action])
-        env.step(action)
-
-        if vis and hasattr(unw_env, "render_human"):
-            unw_env.render_human()
+        if command(start + (target - start) * (step + 1) / total_steps):
+            break
+    if hold_steps:
+        hold_torso_at(
+            env, planner, target, max_steps=hold_steps, tolerance=settle_tolerance,
+            arm_action=arm_action, gripper_action=gripper_action, vis=vis,
+        )
 
     planner.planner.update_from_simulation()
+    return float(body.qpos[0, 2])
 
-def retract_arm_lift_torso(env, planner, lift_amount=0.15, total_steps=40, vis=False, arm_action=None, gripper_action=None):
-    """
-    Lifts torso back up by bypassing the planner.
+
+def hold_torso_at(env, planner, target_height, max_steps=80, tolerance=None,
+                  stable_steps=1, arm_action=None, gripper_action=None, vis=False):
+    """Command the torso at `target_height` until settled, or `max_steps` run out.
+
+    `tolerance` is the settle window on the MEASURED height and `stable_steps` the
+    number of consecutive ticks inside it the loop demands (1 = accept the first);
+    without `tolerance` the torso is held for every step without an early exit.
+
+    Returns:
+        dict: `steps` taken, final `error_m`, and whether it `converged`.
     """
     unw_env = env.unwrapped
+    agent = unw_env.agent
+    body = agent.controller.controllers["body"]
     if arm_action is None:
-        arm_action = unw_env.agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-    body_action = unw_env.agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
-    body_action[2] += lift_amount
-    base_action = _base_cmd()
+        arm_action = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
+    arm_action = np.asarray(arm_action)
     if gripper_action is None:
         gripper_action = planner.gripper_state
-
-    action = np.hstack([arm_action, gripper_action, body_action, base_action])
-
-    for _ in range(total_steps):
-        env.step(action)
+    target = float(target_height)
+    body_action = body.qpos[0].cpu().numpy().copy()
+    body_action[2] = target
+    action = planner._compose(arm_action, body_action, _base_cmd())
+    stable = steps = 0
+    for _ in range(max(0, int(max_steps))):
+        error = abs(float(body.qpos[0][2]) - target)
+        stable = stable + 1 if tolerance is not None and error <= tolerance else 0
+        if stable >= stable_steps:
+            break
+        planner._step(action)
+        steps += 1
         if vis and hasattr(unw_env, "render_human"):
             unw_env.render_human()
+        if planner.truncated:
+            break
+    error = abs(float(body.qpos[0][2]) - target)
+    return {"steps": steps, "error_m": error,
+            "converged": bool(tolerance is not None and error <= tolerance)}
 
-    planner.planner.update_from_simulation()
+
+def lower_torso_smooth(env, planner, target_drop=0.17, total_steps=100, vis=False,
+                       arm_action=None, gripper_action=None):
+    """Lower the torso by `target_drop` from its measured height (see `move_torso_to`)."""
+    body = env.unwrapped.agent.controller.controllers["body"]
+    start = float(body.qpos[0][2])
+    return move_torso_to(env, planner, start - float(target_drop), total_steps=total_steps,
+                         vis=vis, arm_action=arm_action, gripper_action=gripper_action)
+
+
+def retract_arm_lift_torso(env, planner, lift_amount=0.15, total_steps=40, vis=False,
+                           arm_action=None, gripper_action=None):
+    """Set the torso `lift_amount` higher at once and hold it for `total_steps` steps."""
+    body = env.unwrapped.agent.controller.controllers["body"]
+    start = float(body.qpos[0][2])
+    return move_torso_to(env, planner, start + float(lift_amount), total_steps=1,
+                         vis=vis, arm_action=arm_action, gripper_action=gripper_action,
+                         hold_steps=max(0, int(total_steps) - 1))
 
 def align_arm_over_target(env, planner, source_pos, target_pos, vis=False):
     """
@@ -84,8 +153,8 @@ def align_arm_over_target(env, planner, source_pos, target_pos, vis=False):
     if hasattr(planner, "render_wait"):
         planner.render_wait()
 
-def _rotate_base_to(env, planner, dir_world, max_rot=300, rot_gain=1.2,
-                    rot_cap=0.25, align_deg=4):
+def rotate_base_to(env, planner, dir_world, max_rot=300, rot_gain=1.2,
+                   rot_cap=0.25, align_deg=4):
     """Rotate the base in place until its x-axis aligns with dir_world.
     Velocity control of the yaw joint is linear and reliable (unlike the
     x/y translation joints)."""
@@ -93,7 +162,6 @@ def _rotate_base_to(env, planner, dir_world, max_rot=300, rot_gain=1.2,
     agent = unwenv.agent
     arm_action = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
     body_action = agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
-    gripper_action = planner.gripper_state
     dt = np.asarray(dir_world, dtype=float).copy()
     dt[2] = 0.0
     n = np.linalg.norm(dt)
@@ -112,13 +180,18 @@ def _rotate_base_to(env, planner, dir_world, max_rot=300, rot_gain=1.2,
         # (verified: the -164 deg path from world -166 froze the base at +164).
         # Monotonic rotation stays in-range and always reaches the target.
         he = np.arctan2(dt[1], dt[0]) - np.arctan2(xa[1], xa[0])
-        if abs((he + np.pi) % (2 * np.pi) - np.pi) < np.deg2rad(align_deg):
+        aligned = abs(_wrap_pi(he)) < np.deg2rad(align_deg)
+        if aligned:
             for _ in range(30):
-                env.step(np.hstack([arm_action, gripper_action, body_action, _base_cmd()]))
-            return
-        ba = _base_cmd(yaw=float(np.clip(rot_gain * he, -rot_cap, rot_cap)))
-        env.step(np.hstack([arm_action, gripper_action, body_action, ba]))
+                env.step(planner._compose(arm_action, body_action, _base_cmd()))
+            break
+        base_action = _base_cmd(yaw=float(np.clip(rot_gain * he, -rot_cap, rot_cap)))
+        env.step(planner._compose(arm_action, body_action, base_action))
     planner.planner.update_from_simulation()
+
+
+#: Older planners import the private spelling; there is one implementation.
+_rotate_base_to = rotate_base_to
 
 def _current_object_pos(env, planner):
     """Re-read the tracked object's live world position from the simulation.
@@ -149,19 +222,12 @@ def _velocity_segment(env, planner, target_pos, arm_action, body_action,
     def position():
         return agent.base_link.pose.sp.p.copy()[:2]
 
-    def heading():
-        matrix = agent.base_link.pose.sp.to_transformation_matrix()
-        return float(np.arctan2(matrix[1, 0], matrix[0, 0]))
-
-    def wrapped(angle):
-        return (angle + np.pi) % (2 * np.pi) - np.pi
-
     def stop():
         action = np.hstack([arm_action, gripper_action, body_action, _base_cmd()])
         for _ in range(30):
             env.step(action)
 
-    start_heading = heading()
+    start_heading = heading(agent)
     base = position()
     delta = target[:2] - base
     dist = float(np.linalg.norm(delta))
@@ -171,9 +237,11 @@ def _velocity_segment(env, planner, target_pos, arm_action, body_action,
         return 0
 
     bearing = float(np.arctan2(delta[1], delta[0]))
-    reverse = bool(initial_backward or abs(wrapped(bearing - start_heading)) > np.pi / 2)
+    reverse = bool(
+        initial_backward or abs(_wrap_pi(bearing - start_heading)) > np.pi / 2
+    )
     drive_bearing = bearing + (np.pi if reverse else 0.0)
-    _rotate_base_to(env, planner, np.array([np.cos(drive_bearing), np.sin(drive_bearing), 0.0]))
+    rotate_base_to(env, planner, np.array([np.cos(drive_bearing), np.sin(drive_bearing), 0.0]))
 
     best_dist = dist
     stalled = 0
@@ -189,8 +257,8 @@ def _velocity_segment(env, planner, target_pos, arm_action, body_action,
         if base[0] > 3.6 or base[0] < x_min:
             break
         drive_bearing = float(np.arctan2(delta[1], delta[0])) + (np.pi if reverse else 0.0)
-        if abs(wrapped(drive_bearing - heading())) > np.deg2rad(8):
-            _rotate_base_to(env, planner, np.array([np.cos(drive_bearing), np.sin(drive_bearing), 0.0]))
+        if abs(_wrap_pi(drive_bearing - heading(agent))) > np.deg2rad(8):
+            rotate_base_to(env, planner, np.array([np.cos(drive_bearing), np.sin(drive_bearing), 0.0]))
         forward = min(speed, 1.5 * dist) * (-1.0 if reverse else 1.0)
         action = np.hstack([arm_action, gripper_action, body_action, _base_cmd(forward)])
         count = max(1, min(burst_steps, int(burst_steps * dist / 0.25)))
@@ -211,11 +279,11 @@ def _velocity_segment(env, planner, target_pos, arm_action, body_action,
             break
 
     final_heading = target_yaw if target_yaw is not None else start_heading
-    _rotate_base_to(env, planner, np.array([np.cos(final_heading), np.sin(final_heading), 0.0]))
+    rotate_base_to(env, planner, np.array([np.cos(final_heading), np.sin(final_heading), 0.0]))
     stop()
     planner.planner.update_from_simulation()
     dist = float(np.linalg.norm(target[:2] - position()))
-    yaw_ok = target_yaw is None or abs(wrapped(target_yaw - heading())) < np.deg2rad(8)
+    yaw_ok = target_yaw is None or abs(_wrap_pi(target_yaw - heading(agent))) < np.deg2rad(8)
     return 0 if dist <= tol and yaw_ok else -1
 
 
@@ -240,10 +308,6 @@ def _yaw_sweep_with_pass_check(env, planner, bearing, plate_center, *,
     body_action = agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
     gripper_action = planner.gripper_state
 
-    def hd():
-        m = agent.base_link.pose.sp.to_transformation_matrix()[:3, 0]
-        return float(np.arctan2(m[1], m[0]))
-
     def veg_plate_dxy():
         o = (
             np.asarray(target_obj.pose.sp.p, dtype=float)
@@ -259,7 +323,7 @@ def _yaw_sweep_with_pass_check(env, planner, bearing, plate_center, *,
         dxy = veg_plate_dxy()
         if dxy is not None and dxy <= pass_dxy:
             return True
-        e = ((tgt - hd() + np.pi) % (2 * np.pi)) - np.pi
+        e = _wrap_pi(tgt - heading(agent))
         if abs(e) < np.deg2rad(align_deg):
             return False
         va = float(np.clip(0.9 * e, -rot_cap, rot_cap))

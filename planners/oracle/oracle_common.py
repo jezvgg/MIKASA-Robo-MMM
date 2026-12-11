@@ -9,11 +9,9 @@ decision; preserve the last Gym tuple for physical misses and horizon truncation
 from __future__ import annotations
 
 import contextlib
-import os
 
 import numpy as np
 import sapien
-import torch
 from utils.jsonable import to_numpy as _np
 
 # Refinement cap the oracles run the solver with: ~3 s of nudging at the control
@@ -34,13 +32,13 @@ def say(env, who: str, stage: str, **extra) -> None:
 
     Args:
         env: the (possibly wrapped) env passed to `solve`.
-        who: the oracle's tag, e.g. `"burner_planner"`.
+        who: the oracle's tag, e.g. `"door_oracle"`.
         stage: short stage name, e.g. `"reach cup"`.
         **extra: JSON-serialisable fields for the event line (target burner, ...).
 
     Example:
-        >>> say(env, "burner_planner", "drive to stove", target=2)  # doctest: +SKIP
-        [burner_planner] drive to stove target=2
+        >>> say(env, "door_oracle", "drive to stove", target=2)  # doctest: +SKIP
+        [door_oracle] drive to stove target=2
     """
     tail = " ".join(f"{k}={v}" for k, v in extra.items())
     print(f"[{who}] {stage}" + (f" {tail}" if tail else ""), flush=True)
@@ -53,7 +51,7 @@ def fail(env, who: str, stage: str, **extra):
     """Return -1 for a failed stage, saying which one — never a silent -1.
 
     Example:
-        >>> if res == -1: return fail(env, "burner_planner", "reach cup")  # doctest: +SKIP
+        >>> if res == -1: return fail(env, "door_oracle", "reach cup")  # doctest: +SKIP
     """
     say(env, who, f"FAILED: {stage} (planner returned -1)", **extra)
     return -1
@@ -75,12 +73,6 @@ def stopped_by_horizon(planner) -> bool:
         ...     return res  # truncated: preserve the Gym tuple
     """
     return bool(getattr(planner, "truncated", False))
-
-
-#: TOPP limits the solver plans the ARM under when the env is in `pd_joint_delta_pos`
-#: (`default_planner_factory`), for a probe: 0 (the default) keeps the solver's own.
-DELTA_JOINT_VEL_LIMIT = float(os.environ.get("MIKASA_DELTA_VEL", "0"))
-DELTA_JOINT_ACC_LIMIT = float(os.environ.get("MIKASA_DELTA_ACC", "0.9"))
 
 
 def default_planner_factory(env, debug: bool, vis: bool, *, max_refine_steps: int = ORACLE_MAX_REFINE_STEPS,
@@ -109,16 +101,6 @@ def default_planner_factory(env, debug: bool, vis: bool, *, max_refine_steps: in
     """
     from robots.fetch.extand import FetchMotionPlanningSapienSolver
 
-    if joint_vel_limits is None and DELTA_JOINT_VEL_LIMIT > 0 \
-            and getattr(env.unwrapped, "control_mode", None) == "pd_joint_delta_pos":
-        # Optional, measured OFF (2026-09-09): planning the arm slower under the delta
-        # controller (whose 0.1 rad step caps the PD torque and so the speed) moved the
-        # end configurations of Retrieval's stages onto joint limits (1101, 1102 refused
-        # at 0.6 and 0.75 where 0.9 passed). The lag is handled where it arises instead:
-        # `follow_forward_path_w_refinement` gates the knot on the arm's lag.
-        joint_vel_limits = DELTA_JOINT_VEL_LIMIT
-        if joint_acc_limits is None:
-            joint_acc_limits = DELTA_JOINT_ACC_LIMIT
     solver_class = FetchMotionPlanningSapienSolver if solver_class is None else solver_class
     return solver_class(
         env,
@@ -317,9 +299,9 @@ def hold_object_in_planner(env, planner, task, obj, held: bool, who: str = "orac
             simulator, as before. A perception-only planner passes its own estimate.
 
     Example:
-        >>> hold_object_in_planner(env, planner, task, task.cup, held=True, who="burner_planner")  # doctest: +SKIP
+        >>> hold_object_in_planner(env, planner, task, task.cup, held=True, who="door_oracle")  # doctest: +SKIP
         >>> # ... drive, hover, lower, open_gripper
-        >>> hold_object_in_planner(env, planner, task, task.cup, held=False, who="burner_planner")  # doctest: +SKIP
+        >>> hold_object_in_planner(env, planner, task, task.cup, held=False, who="door_oracle")  # doctest: +SKIP
     """
     world = planner.planner.planning_world
     from robots.fetch.utils import attach_object, convert_object_name
@@ -442,7 +424,7 @@ def dock_error(task, dock_xyyaw) -> tuple[float, float]:
 
     Example:
         >>> d_dock, dyaw = dock_error(task, (3.134, -1.21, math.pi / 2))  # doctest: +SKIP
-        >>> say(env, "burner_planner", "parked at the dock", d_dock=round(d_dock, 3), dyaw_deg=round(dyaw, 1))  # doctest: +SKIP
+        >>> say(env, "door_oracle", "parked at the dock", d_dock=round(d_dock, 3), dyaw_deg=round(dyaw, 1))  # doctest: +SKIP
     """
     d = np.asarray(dock_xyyaw, dtype=np.float64).reshape(-1)
     pose = task.agent.base_link.pose

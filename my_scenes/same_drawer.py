@@ -35,17 +35,17 @@ from mani_skill.utils.registration import register_env
 from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Actor, Pose
 
+from my_scenes.base_robocasa import DsFetchScene
 from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGraspTask
 from utils.robocasa_utils import (
-    parking_pose,
     counter_frame,
     dock_pose_for,
     load_objaverse_actor,
     require_get_fixture,
     restore_task_tensor,
 )
-from utils.scene_utils import exempt_ds_fetch_from_kitchen, restore_fetch_rest
+from utils.scene_utils import restore_fetch_rest
 
 #: The drawer column this task plays on, and the load-bearing reason it is ONE column:
 #: the four drawers share a dock to the millimetre (`robocasa_utils.dedup_docks`), so
@@ -224,7 +224,7 @@ def score_same_drawer(
     max_episode_steps=SameDrawerConfig.horizon,
     asset_download_ids=["RoboCasa"],
 )
-class SameDrawerTask(AssistedGraspTask, BaseEnv):
+class SameDrawerTask(AssistedGraspTask, DsFetchScene, BaseEnv):
     """Close the open drawer, put the apple on the plate, open the same drawer.
 
     A blind final choice is uniform over the three eligible drawers. Physical
@@ -247,20 +247,13 @@ class SameDrawerTask(AssistedGraspTask, BaseEnv):
     # ---------------------------------------------------------------- sensors --
 
     @property
-    def _default_sensor_configs(self):
-        return []
-
-    @property
     def _default_human_render_camera_configs(self):
         # Frames the drawer column (x=0.5) and the run toward the apple counter.
         # 512, not 2048 — RecordEpisode buffers every frame in host RAM.
         pose = sapien_utils.look_at(eye=[2.4, -2.8, 2.1], target=[1.6, -0.4, 0.6])
-        return CameraConfig("render_camera", pose, 512, 512, 1, 0.01, 100)
+        return CameraConfig("render_camera", pose, 512, 512, 1.2, 0.01, 100)
 
     # ------------------------------------------------------------------ load --
-
-    def _load_agent(self, options: dict):
-        super()._load_agent(options, parking_pose(self))
 
     def _load_scene(self, options: dict):
         """Geometry and initial poses only; which drawer is open is drawn per episode
@@ -356,9 +349,6 @@ class SameDrawerTask(AssistedGraspTask, BaseEnv):
             for shape in body.get_collision_shapes():
                 shape.set_physical_material(grippy)
 
-    def _fix_ds_fetch_collision_bits(self):
-        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
-
     # ---------------------------------------------------------------- buffers --
 
     def _assisted_grasp_objects(self):
@@ -428,7 +418,7 @@ class SameDrawerTask(AssistedGraspTask, BaseEnv):
             self.scene_builder.initialize(env_idx)
 
             # The one bit the benchmark rests on comes from the batched episode RNG,
-            # never torch.rand (writing-tasks.md): reproducible from the seed alone.
+            # never torch.rand: reproducible from the seed alone.
             rng = self._batched_episode_rng[env_idx]
             choices = torch.as_tensor(self.cfg.drawer_choices, dtype=torch.int64)
             pick = torch.as_tensor(rng.randint(0, len(self.cfg.drawer_choices)),

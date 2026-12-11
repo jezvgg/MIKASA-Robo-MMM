@@ -1,7 +1,7 @@
-"""Download a public Hugging Face dataset tree over HTTPS (proxy-aware).
+"""Download a public Hugging Face dataset tree over HTTPS.
 
-Used on gangway where `hf download` is not installed and the mirror proxy only
-allows huggingface.co: the Hub JSON API lists siblings, resolve URLs stream bytes.
+For machines without `hf download`: the Hub JSON API lists siblings, resolve URLs
+stream bytes.
 """
 from __future__ import annotations
 

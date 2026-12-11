@@ -1,16 +1,16 @@
 """Canonical staged vegetable planner: sequential waypoints 2–17, fail-fast."""
 
 import os
-from contextlib import contextmanager
 
 import numpy as np
 import sapien
-import torch
 
 import my_scenes  # noqa: F401 — register the benchmark environment
 from robots.fetch.actions import base_cmd as _base_cmd
 from robots.fetch.extand import FetchMotionPlanningSapienSolver
-from utils.planners_utils import lower_torso_smooth
+from utils.mikasa.execution_noise import configure_execution_noise, transfer_phase
+from utils.mikasa.waypoint_noise import WaypointNoise
+from utils.planners_utils import hold_torso_at, lower_torso_smooth, rotate_base_to
 from utils.tray_episode_checkers import TrayEpisodeCheckers
 
 
@@ -25,17 +25,25 @@ EXECUTION_ACTION_NOISE = float(os.environ.get("MIKASA_ACTION_NOISE", "0.001"))
 EXECUTION_NOISE_HOLD = int(os.environ.get("MIKASA_NOISE_HOLD", "10"))
 
 
-def _waypoint_jitter(scale, rng, amplitude=WAYPOINT_NOISE):
-    """Return the TakeIt-style seeded, relative waypoint perturbation."""
-    return float(rng.uniform(-amplitude, amplitude) * scale)
+def _direction_to(env, target_pos):
+    """Planar direction from the base origin to target_pos."""
+    base = env.unwrapped.agent.base_link.pose.sp.p
+    direction = np.asarray(target_pos, dtype=float)[:3].copy()
+    direction[2] = 0.0
+    direction[:2] -= base[:2]
+    return direction
 
 
-def _sample_waypoint_offsets(seed, amplitude=WAYPOINT_NOISE):
-    rng = np.random.default_rng(int(seed))
+def _sample_waypoint_offsets(seed, amplitude=WAYPOINT_NOISE, log=None):
+    noise = WaypointNoise(int(seed), amplitude,
+                          log or (lambda *args, **kwargs: None), relative=True)
     return {
-        "wp3_standoff_m": _waypoint_jitter(VEGETABLE_APPROACH_STANDOFF_M, rng, amplitude),
-        "wp12_pot_radius_m": _waypoint_jitter(POT_APPROACH_RADIUS_M, rng, amplitude),
-        "wp14_hover_clearance_m": _waypoint_jitter(WP14_HOVER_CLEARANCE_M, rng, amplitude),
+        "wp3_standoff_m": noise.scalar_offset(
+            "wp3_standoff_m", VEGETABLE_APPROACH_STANDOFF_M),
+        "wp12_pot_radius_m": noise.scalar_offset(
+            "wp12_pot_radius_m", POT_APPROACH_RADIUS_M),
+        "wp14_hover_clearance_m": noise.scalar_offset(
+            "wp14_hover_clearance_m", WP14_HOVER_CLEARANCE_M),
     }
 
 
@@ -44,22 +52,6 @@ def _waypoint_offset(planner, name):
     if not isinstance(offsets, dict):
         return 0.0
     return float(offsets.get(name, 0.0))
-
-
-@contextmanager
-def _execution_noise_phase(planner, enabled):
-    """Temporarily gate execution noise around one motion primitive."""
-    previous = bool(getattr(planner, "execution_noise_enabled", False))
-    planner.execution_noise_enabled = bool(enabled)
-    reset_noise = getattr(planner, "_reset_execution_noise", None)
-    if callable(reset_noise):
-        reset_noise()
-    try:
-        yield
-    finally:
-        planner.execution_noise_enabled = previous
-        if callable(reset_noise):
-            reset_noise()
 
 
 def _fit_rim_circle(xy):
@@ -97,7 +89,7 @@ def _fit_rim_circle(xy):
 def _attach_object(planner, obj):
     """Register the grasped object as attached to the gripper in the mplib
     planning world so lift/transport plans stop treating it as an obstacle."""
-    from robots.fetch.utils_legacy import attach_object
+    from robots.fetch.utils import attach_object
 
     gripper_link = next(
         l for l in planner.robot._objs[0].get_links() if l.name.endswith("gripper_link")
@@ -118,37 +110,11 @@ def _detach_object(planner):
 
 
 def _yaw_base_to(env, planner, target_pos, max_rot=500, align_deg=3.0):
-    """Rotate the base in place (velocity yaw) until its x-axis points at
-    target_pos. Only the yaw joint is commanded; the arm is expected to be in
-    a folded/safe pose. Rotation drifts the base slightly, which is fine for
-    stance positioning."""
-    unwenv = env.unwrapped
-    agent = unwenv.agent
-    arm_action = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-    body_action = agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
-    body_action[:2] = 0.0
-    target = np.asarray(target_pos, dtype=float).copy()
-    target[2] = 0.0
-    for _ in range(max_rot):
-        sp = agent.base_link.pose.sp
-        p = sp.p.copy()
-        p[2] = 0.0
-        delta = target - p
-        dist = np.linalg.norm(delta)
-        if dist < 1e-4:
-            break
-        xa = sp.to_transformation_matrix()[:3, 0]
-        xa[2] = 0.0
-        nx = np.linalg.norm(xa)
-        if nx < 1e-6:
-            break
-        xa /= nx
-        he = float(np.arctan2(np.cross(xa, delta / dist)[2], np.dot(xa, delta / dist)))
-        if abs(he) < np.deg2rad(align_deg):
-            break
-        base_action = _base_cmd(yaw=float(np.clip(1.5 * he, -0.6, 0.6)))
-        env.step(np.hstack([arm_action, 1, body_action, base_action]))
-    planner.planner.update_from_simulation()
+    """Rotate the base in place until its x-axis points at target_pos."""
+    return rotate_base_to(
+        env, planner, _direction_to(env, target_pos), max_rot=max_rot,
+        rot_gain=1.5, rot_cap=0.6, align_deg=align_deg,
+    )
 
 
 
@@ -249,7 +215,6 @@ def _drive_straight_to_point(
 ):
     agent = env.unwrapped.agent
     arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy().copy()
-    grip = planner.gripper_state
     body = agent.controller.controllers["body"].qpos[0].cpu().numpy().copy()
     target = np.asarray(target_position, dtype=float)[:2]
     dt = float(env.unwrapped.control_timestep)
@@ -296,7 +261,7 @@ def _drive_straight_to_point(
         )
         # Slew-limit speed; hold yaw at zero for the entire straight segment.
         forward = -speed if reverse else speed
-        env.step(np.hstack([arm, grip, body, _base_cmd(forward=forward, yaw=0.0)]))
+        env.step(planner._compose(arm, body, _base_cmd(forward=forward, yaw=0.0)))
         remaining = remaining_distance()
         stalled_steps = (
             stalled_steps + 1 if remaining >= previous_remaining - 1e-5 else 0
@@ -318,7 +283,7 @@ def _drive_straight_to_point(
     while speed > 1e-4:
         speed = max(0.0, speed - acceleration * dt)
         forward = -speed if reverse else speed
-        env.step(np.hstack([arm, grip, body, _base_cmd(forward=forward, yaw=0.0)]))
+        env.step(planner._compose(arm, body, _base_cmd(forward=forward, yaw=0.0)))
     planner.planner.update_from_simulation()
     final_error = target_error()
     final_remaining = remaining_distance()
@@ -836,7 +801,7 @@ def _hand_over_pot(env, planner, target_veg):
     old_tolerance = planner.ARM_SCREW_GOAL_TOLERANCE
     planner.ARM_SCREW_GOAL_TOLERANCE = (0.005, old_tolerance[1])
     try:
-        with _execution_noise_phase(planner, enabled=True):
+        with transfer_phase(planner, "carry vegetable to pot hover"):
             noisy_motion = env.log_motion(
                 "Waypoint 14a: execution-noisy carried transfer",
                 planner.static_manipulation, noisy_hover,
@@ -857,12 +822,11 @@ def _hand_over_pot(env, planner, target_veg):
                 required_rim_clearance_m=WP14_HOVER_CLEARANCE_M,
                 previous_motion_success=noisy_motion != -1,
             )
-            with _execution_noise_phase(planner, enabled=False):
-                motion = env.log_motion(
-                    "Waypoint 14b: noise-free recovery to nominal hover",
-                    planner.static_manipulation, nominal_hover,
-                    disable_lift_joint=True, n_init_qpos=100,
-                )
+            motion = env.log_motion(
+                "Waypoint 14b: noise-free recovery to nominal hover",
+                planner.static_manipulation, nominal_hover,
+                disable_lift_joint=True, n_init_qpos=100,
+            )
         else:
             motion = -1
     finally:
@@ -898,30 +862,6 @@ def _hand_over_pot(env, planner, target_veg):
         f"rim_clearance={clearance:.4f} m, held={held}"
     )
     return success
-
-
-def _hold_torso_absolute(env, planner, target_height, *, max_steps=80, tolerance=0.002):
-    """Finish the existing ramp; retain its absolute goal, never recapture its lag."""
-    agent = env.unwrapped.agent
-    body_ctrl = agent.controller.controllers["body"]
-    arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy().copy()
-    body = body_ctrl.qpos[0].cpu().numpy().copy()
-    body[2] = target_height
-    action = np.hstack([arm, planner.gripper_state, body, _base_cmd()])
-    stable = 0
-    steps = 0
-    for tick in range(max_steps):
-        error = abs(float(body_ctrl.qpos[0, 2]) - target_height)
-        stable = stable + 1 if error <= tolerance else 0
-        if stable >= 5:
-            break
-        env.step(action.copy())
-        steps += 1
-    error = abs(float(body_ctrl.qpos[0, 2]) - target_height)
-    planner.planner.update_from_simulation()
-    env.log_event("diagnostic", "Fixed-goal torso settling", target_height_m=float(target_height),
-                  extra_steps=steps, error_m=error, converged=bool(error <= tolerance))
-    return {"steps": steps, "error_m": error, "converged": bool(error <= tolerance)}
 
 
 def _finish_placement(env, planner, target_veg):
@@ -994,7 +934,11 @@ def _finish_placement(env, planner, target_veg):
         "Waypoint 17: smooth torso raise", lower_torso_smooth,
         env, planner, target_drop=-raise_amount, total_steps=60,
     )
-    _hold_torso_absolute(env, planner, torso_start)
+    settle = hold_torso_at(env, planner, torso_start, max_steps=80, tolerance=0.002,
+                           stable_steps=5)
+    env.log_event("diagnostic", "Fixed-goal torso settling", target_height_m=float(torso_start),
+                  extra_steps=settle["steps"], error_m=settle["error_m"],
+                  converged=settle["converged"])
     planner.idle_steps(t=20)
     stable = 0
     evaluation = scene.evaluate()
@@ -1093,26 +1037,16 @@ def _planning_episode(
     # The recorded TakeItBack/Veggie tapes parked the head during body drives.
     planner.head_zero_on_hold = True
     planner.MAX_REFINE_STEPS = 100
-    planner.action_noise = float(action_noise)
-    planner.noise_hold = int(noise_hold)
-    planner.set_execution_noise_seed(
-        seed if execution_noise_seed is None else int(execution_noise_seed))
-    # This task opts into target noise only for the carried transfer at WP14.
-    planner.execution_noise_enabled = False
+    # This task opts into arm-target noise only for the carried transfer at WP14.
+    configure_execution_noise(
+        planner, env, seed if execution_noise_seed is None else int(execution_noise_seed),
+        action_noise=action_noise, noise_hold=noise_hold,
+    )
     waypoint_offsets = _sample_waypoint_offsets(
-        seed if waypoint_noise_seed is None else waypoint_noise_seed, waypoint_noise_m)
+        seed if waypoint_noise_seed is None else waypoint_noise_seed, waypoint_noise_m,
+        log=lambda message, **data: env.log_event("waypoint_noise", message, **data),
+    )
     planner.waypoint_offsets = waypoint_offsets
-    env.log_event(
-        "execution_noise", "Seeded arm-target noise configured",
-        seed=int(seed), action_noise=planner.action_noise,
-        noise_hold=planner.noise_hold,
-        enabled_phases=["WP14 carried transfer; WP14b recovery is noise-free"],
-    )
-    env.log_event(
-        "waypoint_noise", "Seeded waypoint offsets configured",
-        seed=int(seed), relative_scale=waypoint_noise_m,
-        offsets_m=waypoint_offsets,
-    )
 
     for index, veggie in enumerate(scene.veggies):
         env.track_object(veggie, f"veg_{index}")

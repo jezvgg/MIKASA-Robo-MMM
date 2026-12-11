@@ -44,7 +44,7 @@ def hold_action(env):
 
     Example:
         >>> import gymnasium as gym, utils.mikasa  # doctest: +SKIP
-        >>> env = gym.make("MyRoboCasa-v1", num_envs=1, robot_uids="ds_fetch",
+        >>> env = gym.make("MikasaSameDrawer-v0", num_envs=1, robot_uids="ds_fetch",
         ...                control_mode="pd_joint_pos")  # doctest: +SKIP
         >>> env.reset(seed=0)  # doctest: +SKIP
         >>> a = hold_action(env)  # doctest: +SKIP
@@ -91,8 +91,8 @@ def hold_still(env, n_steps: int):
     Nothing here decides success and nothing calls `evaluate()`: the `info` returned
     is the one the env handed back from `step`, which is the only one whose
     `elapsed_steps` is the step you are actually on. Calling `env.evaluate()` out of
-    band advances latches in tasks that hold one (`season_dish.py`,
-    `station_checklist.py:565`), so read `info`, never re-evaluate.
+    band advances latches in tasks that hold one (`season_dish.py`), so read `info`,
+    never re-evaluate.
 
     Args:
         env: a `gym.Env` wrapping a ManiSkill `BaseEnv`, already `reset`.

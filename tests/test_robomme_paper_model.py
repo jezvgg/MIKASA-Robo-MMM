@@ -1,4 +1,4 @@
-"""Tiny-array checks; run only in the pinned backend environment on gangway."""
+"""Tiny-array checks for our RoboMME patches; run in the pinned `third_party/robomme` environment."""
 from pathlib import Path
 from types import SimpleNamespace
 

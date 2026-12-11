@@ -2,7 +2,7 @@
 # MemoryVLA on $GPUS GPUs (default 4): the authors' train.py with the arguments of their
 # script/train/mikasa/train_mikasa.sh (OpenVLA-7B prismatic init, full fine-tune with FSDP full
 # shard, DiT-L, 4 diffusion repeats, 4-step window, LR 2e-5, image aug) and our
-# changes, all in vla/TRAINING_DEVIATIONS.md: the six Fetch datasets (patches/0001, mixture
+# changes: the six Fetch datasets (patches/0001, mixture
 # $MIX), --action_dim 13 --load_bi_wrist True, the long-episode memory of their train_real.sh
 # (--dataloader_type stream --mem_length 256), per-task min/max normalization bounds
 # (set_norm_bounds.py), per-device batch $BS (theirs 32) with no accumulation: global = BS x GPUS,
@@ -14,8 +14,6 @@
 #   train  the run, which loads the edited files and saves them into its run dir: it is stopped at
 #          once if the run dir's statistics are not the edited ones.
 # Checkpoints: model weights only (the authors' save; 32 GB each, fp32), every $SAVE steps.
-# vla/mem_guard.py stops a launch whose container memory passes 80% of its limit (past it the pod
-# is killed; log <run id>.guard.log).
 # usage: train.sh <RLDS root holding fetch_*> <run root> <run id> <max steps> [save interval]
 # env: GPUS (4), BS (32), MIX (fetch_six), LR (2e-5), SHUFFLE (500), MASTER_PORT (29531),
 #      BASE_BOUNDS (minmax | pm1, see set_norm_bounds.py), OPENVLA_CKPT
@@ -64,7 +62,6 @@ if [ ! -f "$DATA/.bounds_$MIX" ]; then
     DATA='$DATA' RUNS='$RUNS/.stats' PORT='$PORT' CKPT='$CKPT' TORCHRUN='$TORCHRUN' launch stats 1000000 1000000" \
     > "$RUNS/logs/$RUN_ID.stats.log" 2>&1 &
   pid=$!
-  "$PY" "$REPO/vla/mem_guard.py" "$pid" >> "$RUNS/logs/$RUN_ID.guard.log" 2>&1 &
   for _ in $(seq 1 480); do all_stats && break; kill -0 "$pid" 2>/dev/null || break; sleep 30; done
   sleep 10; kill -TERM -- "-$pid" 2>/dev/null; sleep 30; kill -KILL -- "-$pid" 2>/dev/null
   rm -rf "$RUNS/.stats"
@@ -83,12 +80,10 @@ setsid bash -c "$(declare -f launch); REPO='$REPO' GPUS='$GPUS' BS='$BS' MIX='$M
   DATA='$DATA' RUNS='$RUNS' PORT='$PORT' CKPT='$CKPT' TORCHRUN='$TORCHRUN' launch '$RUN_ID' '$STEPS' '$SAVE'" \
   > "$RUNS/logs/$RUN_ID.log" 2>&1 &
 pid=$!
-"$PY" "$REPO/vla/mem_guard.py" "$pid" >> "$RUNS/logs/$RUN_ID.guard.log" 2>&1 &
 for _ in $(seq 1 240); do [ -f "$RUN/dataset_statistics.json" ] && break; kill -0 "$pid" 2>/dev/null || break; sleep 15; done
 if ! "$PY" "$REPO/vla/memoryvla/set_norm_bounds.py" "$RUN/dataset_statistics.json" --base "$BASE_BOUNDS" --check > /dev/null 2>&1; then
   kill -TERM -- "-$pid" 2>/dev/null; say "train: STOPPED, the run's statistics are not the edited ones"; exit 1
 fi
 wait "$pid"; rc=$?
 say "train: exit $rc; checkpoints: $(ls "$RUN/checkpoints" 2>/dev/null | tr '\n' ' ')"
-grep -h GUARD "$RUNS/logs/$RUN_ID.guard.log" 2>/dev/null | tail -1
 exit $rc

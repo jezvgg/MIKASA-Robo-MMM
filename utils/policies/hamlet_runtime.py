@@ -26,17 +26,23 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from utils.policies.fetch_n16_config import VIDEO_KEYS as MODALITY_VIDEO_KEYS
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 HAMLET_ROOT = Path(
-    os.environ.get(
-        "HAMLET_ROOT",
-        Path.home() / "policy-integration-20261019" / "third_party" / "hamlet",
-    )
+    os.environ.get("HAMLET_ROOT", REPO_ROOT / "third_party" / "hamlet")
 )
 DEFAULT_CHECKPOINT = Path.home() / "models" / "GR00T-N1.6-3B"
 # The RoboMME/Fetch motion is closest to this embodiment: Panda arm, joint-space
 # action, base motion — the one GR00T N1.6 ships statistics for.
 EMBODIMENT = "robocasa_panda_omron"
-VIDEO_KEYS = ("res256_image_side_0", "res256_image_side_1", "res256_image_wrist_0")
+# Camera order of `utils/policies/fetch_n16_config.py`, the modality config registered
+# for this corpus: left base, wrist, right base. The GR00T processor wants those keys
+# prefixed with the recorded view resolution.
+VIDEO_RESOLUTION = 256
+HAMLET_VIDEO_KEYS = tuple(MODALITY_VIDEO_KEYS)
+VIDEO_KEYS = tuple(f"res{VIDEO_RESOLUTION}_{key}" for key in HAMLET_VIDEO_KEYS)
 LANGUAGE_KEY = "annotation.human.action.task_description"
 
 

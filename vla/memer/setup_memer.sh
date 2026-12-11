@@ -4,7 +4,7 @@
 # dependencies plus its `eval` extra, with transformers pinned to the trainer's 4.57.0 (the extra
 # says >=4.57.0). Then patches/memer-*.patch; the submodule stays pinned:
 #   memer-0001: a keyframe before a sample's first subsampled frame moves to that frame instead
-#               of being dropped (vla/TRAINING_DEVIATIONS.md, "Early keyframes").
+#               of being dropped.
 # usage: setup_memer.sh [venv dir]   (default ~/envs/memer)
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)

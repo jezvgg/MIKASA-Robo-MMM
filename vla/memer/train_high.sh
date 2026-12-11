@@ -4,11 +4,10 @@
 # has 80 GB, a B200 180 GB) and their accumulation 8, so 4 GPUs x 4 x 8 = their global batch 128.
 # Checkpoints as theirs, every SAVE steps with the newest 2 kept (~23 GB each with the optimizer),
 # or weights only with SAVE_ONLY_MODEL=1 (~18 GB, fp32, cannot resume). An output dir that holds a
-# checkpoint-* resumes from it: the authors' train_qwen.py does that itself. vla/mem_guard.py stops
-# the run when the container's memory passes 80% of its limit (past it the pod is killed); each
-# dataloader worker holds a private copy of the annotations (~21 GiB for four tasks), so WORKERS
-# sets the memory: their 8 per GPU killed the pod on 2026-10-27; 2 (the owner's choice, 2026-10-29)
-# fits six tasks with the most room (~380 GiB of the 582 the guard allows), at ~15% slower steps than 4.
+# checkpoint-* resumes from it: the authors' train_qwen.py does that itself. Each dataloader worker
+# holds a private copy of the annotations (~21 GiB for four tasks), so WORKERS sets the memory:
+# the authors' 8 per GPU exhausts an 80 GiB card; 2 fits six tasks with room to spare, at ~15%
+# slower steps than 4.
 # usage: train_high.sh <MEMER_SFT_ROOT holding <task>/train.json> <output dir> <max steps> [save steps]
 # env: GPUS (4), BS (4), DATASETS (comma list; default the six memer_<task>), LR (6e-5),
 #      SAVE_ONLY_MODEL (0), WORKERS (dataloader workers per GPU, 2; theirs 8), MASTER_PORT (29532)
@@ -20,7 +19,6 @@ DATASETS=${DATASETS:-memer_samedrawer,memer_seasondish,memer_cabinetsearch,memer
 EXTRA=(); [ "${SAVE_ONLY_MODEL:-0}" = 1 ] && EXTRA=(--save_only_model True)
 export QWEN_VL_ATTN_IMPL=flash_attention_2 HF_HUB_OFFLINE=1
 cd "$REPO/third_party/Qwen3-VL/qwen-vl-finetune"
-python3 "$REPO/vla/mem_guard.py" $$ >&2 &   # $$ is torchrun after the exec
 CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-$(seq -s, 0 $((GPUS - 1)))} exec "$HOME/envs/qwen3vl/bin/torchrun" \
   --nnodes=1 --nproc_per_node="$GPUS" --master_addr=127.0.0.1 --master_port="${MASTER_PORT:-29532}" \
   qwenvl/train/train_qwen.py \

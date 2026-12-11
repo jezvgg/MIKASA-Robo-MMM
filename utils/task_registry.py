@@ -18,9 +18,9 @@ This module is the single source of truth. Everything else derives from it:
 
 A task is pinned when it has a profile under ``utils/collection/``. The profile
 fixes env kwargs, motion parameters and the waypoint/execution noise, so a
-pinned task's planner command line and its collection run the same env. An
-unpinned task has no pinned runtime; its spec's defaults are what the planner's
-own command line has always used, and ``--help``/README say so.
+task's planner command line and its collection run the same env. Only profiled
+tasks are registered here: a scene without a profile has no dataset contract
+and is not part of the benchmark.
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class TaskSpec:
     profile: str | None = None
     #: Key in utils/collection/contract.py:DATASET_TASK_PLANNERS, when one exists.
     dataset_key: str | None = None
-    #: None means "leave each env's own default" (MyRoboCasa-v1 draws a kitchen).
+    #: None means "leave each env's own default" (the legacy RoboCasa scenes).
     scene_idx: int | None = 0
     sim_config: Mapping[str, Any] = field(default_factory=lambda: dict(DEFAULT_SIM_CONFIG))
     sim_backend: str = "cpu"
@@ -173,33 +173,6 @@ TASKS: dict[str, TaskSpec] = {
         profile="veggie",
         dataset_key="veggie",
         scene_idx=None,
-    ),
-    "my_robocasa": TaskSpec(
-        key="my_robocasa",
-        env_id="MyRoboCasa-v1",
-        scene_module="my_scenes.my_robocasa",
-        scene_class="MyRoboCasaScene",
-        planner_module="planners.myrobocasa_planner",
-        entry="planning",
-        scene_idx=None,
-    ),
-    "water_plants": TaskSpec(
-        key="water_plants",
-        env_id="MikasaWaterPlants-v0",
-        scene_module="my_scenes.water_plants",
-        scene_class="WaterPlantsTask",
-        planner_module="planners.water_plants_planner",
-        entry="solve",
-        scene_idx=0,
-    ),
-    "cabinet_retrieval": TaskSpec(
-        key="cabinet_retrieval",
-        env_id="MikasaCabinetRetrieval-v0",
-        scene_module="my_scenes.cabinet_retrieval",
-        scene_class="CabinetRetrievalTask",
-        planner_module="planners.cabinet_retrieval_planner",
-        entry="solve",
-        scene_idx=0,
     ),
 }
 

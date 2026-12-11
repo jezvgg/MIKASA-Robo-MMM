@@ -12,11 +12,18 @@ from openpi import transforms
 from openpi.models import model as model_lib
 from openpi.training import config as openpi_config
 
+from utils.policy_contract import (
+    ACTION_DIM,
+    CAMERAS,
+    OBSERVATION_CAMERAS,
+    STATE_DIM,
+    policy_metadata,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_NAME = "pi05_fetch"
-ACTION_DIM = 13
-STATE_DIM = 12
 MODEL_DIM = 32
+
 
 
 def _as_numpy(value) -> np.ndarray:
@@ -99,13 +106,17 @@ class FetchLeRobotDataConfig(openpi_config.DataConfigFactory):
     def create(
         self, assets_dirs: Path, model_config: model_lib.BaseModelConfig
     ) -> openpi_config.DataConfig:
+        missing = set(CAMERAS) - set(OBSERVATION_CAMERAS.values())
+        if missing:
+            raise ValueError(f"no Pi0.5 slot for contract cameras {sorted(missing)}")
         repack = transforms.Group(
             inputs=[
                 transforms.RepackTransform(
                     {
-                        "observation/image": "observation.images.left_base_camera_link",
-                        "observation/hand_image": "observation.images.fetch_hand",
-                        "observation/side_image": "observation.images.right_base_camera_link",
+                        key: f"observation.images.{camera}"
+                        for key, camera in OBSERVATION_CAMERAS.items()
+                    }
+                    | {
                         "observation/state": "observation.state",
                         "actions": "action",
                         "prompt": "prompt",
@@ -166,6 +177,8 @@ def make_train_config(
         num_workers=num_workers,
         num_train_steps=num_train_steps,
         wandb_enabled=False,
+        # `utils/collection/client.py` refuses a server whose mikasa_data block disagrees.
+        policy_metadata={"mikasa_data": policy_metadata()},
     )
 
 

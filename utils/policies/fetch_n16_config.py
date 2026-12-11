@@ -13,7 +13,7 @@ Differences from the RoboMME preset (:file:`gr00t/configs/data/robomme_config.py
   ``wrist_image`` = hand);
 * state 12-D in four groups (``single_arm`` 7, ``gripper`` 1, ``base_motion`` 3, ``torso`` 1);
 * action 13-D in five groups (the same four plus the ``control_mode`` flag), still absolute
-  joint targets (``pd_joint_pos``) — see ``research/hamlet_dataset_deviations.md``.
+  joint targets in ``pd_joint_pos`` order.
 
 Resolution mixing is no longer a problem in N1.6: the pipeline resizes every view to
 ``DataConfig.image_target_size`` (224x224) centrally, so the 128x128 hand camera and the

@@ -7,7 +7,6 @@ WP19S can skip the return base route only with a checked arm-only path.
 
 import os
 import time
-from pathlib import Path
 from typing import cast
 
 import mplib
@@ -24,11 +23,12 @@ from robots.fetch.extand import (
     RRT_RANGE,
     FetchMotionPlanningSapienSolver,
 )
-from robots.fetch.utils_legacy import attach_object
+from robots.fetch.utils import attach_object
 from robots.fetch.forward_rrt import plan_forward_rrt
-from utils.planners_utils import lower_torso_smooth
+from utils.mikasa.execution_noise import configure_execution_noise
+from utils.mikasa.waypoint_noise import WaypointNoise
+from utils.planners_utils import heading, lower_torso_smooth, move_torso_to
 from utils.tray_episode_checkers import TrayEpisodeCheckers
-from utils.trajectory_metadata import patch_trajectory_metadata
 
 
 SETTLE_STEPS = 4
@@ -93,23 +93,11 @@ def _use_direct_cup_skip(cup_distance, counter_gap):
     )
 
 
-def _heading(agent: Fetch) -> float:
-    matrix = agent.base_link.pose.sp.to_transformation_matrix()
-    return float(np.arctan2(matrix[1, 0], matrix[0, 0]))
-
-
 def _heading_error(agent: Fetch, direction: np.ndarray) -> float:
-    current = np.array([np.cos(_heading(agent)), np.sin(_heading(agent))])
+    current = np.array([np.cos(heading(agent)), np.sin(heading(agent))])
     target = direction[:2] / np.linalg.norm(direction[:2])
     cross = current[0] * target[1] - current[1] * target[0]
     return float(abs(np.arctan2(cross, np.dot(current, target))))
-
-
-def _waypoint_jitter(
-    scale: float, rng: np.random.Generator, amplitude: float = WAYPOINT_NOISE
-) -> float:
-    """A relative waypoint perturbation, +-`amplitude` * `scale` (profile-owned)."""
-    return float(rng.uniform(-amplitude, amplitude) * scale)
 
 
 def _pregrasp_drive_distance(cup_position, tcp_position, forward, gap) -> float:
@@ -463,12 +451,10 @@ def _return_waypoints_17_28(env, planner, task, agent, body) -> bool:
             ),
         )
         arm_hold = agent.controller.controllers["arm"].qpos[0].cpu().numpy().copy()
-        body_target = body.qpos[0].cpu().numpy().copy()
-        for i in range(steps + SETTLE_STEPS):
-            body_target[2] = torso_start + (torso_goal - torso_start) * min(
-                1.0, (i + 1) / steps
-            )
-            planner._step(planner._compose(arm_hold, body_target, np.zeros(2)))
+        move_torso_to(
+            env, planner, torso_goal, total_steps=steps + SETTLE_STEPS,
+            arm_action=arm_hold,
+        )
         remaining = cup_before[2] + 0.17 - float(task.cup.pose.sp.p[2])
         if remaining > 0.01:
             tcp = agent.tcp.pose.sp
@@ -607,7 +593,7 @@ def _finish_waypoints_15_16(env, planner, task, agent, body) -> bool:
         arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
         body_target = body.qpos[0].cpu().numpy().copy()
         body_target[2] = max(0.02, torso_z - 0.005)
-        env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
+        env.step(planner._compose(arm, body_target, np.zeros(2)))
         lower_steps += 1
     planner.planner.update_from_simulation()
     planner.idle_steps(t=SETTLE_STEPS)
@@ -794,13 +780,17 @@ def _planning_episode(
     env.add_step_observer(checkers.callback)
     # Noise is the profile's, like the MIKASA oracles: the seed and the amplitude
     # arrive as call arguments; the module constants are only the bare-script default.
-    waypoint_rng = np.random.default_rng(
-        seed if waypoint_noise_seed is None else int(waypoint_noise_seed))
+    waypoint_noise = WaypointNoise(
+        seed if waypoint_noise_seed is None else int(waypoint_noise_seed),
+        waypoint_noise_m,
+        lambda message, **data: env.log_event("waypoint_noise", message, **data),
+        relative=True,
+    )
     waypoint_offsets = {
-        "wp2_alignment": _waypoint_jitter(CUP_ALIGNMENT_SCALE, waypoint_rng, waypoint_noise_m),
-        "wp4_standoff": _waypoint_jitter(COUNTER_STANDOFF, waypoint_rng, waypoint_noise_m),
-        "wp5_pregrasp": _waypoint_jitter(PREGRASP_GAP, waypoint_rng, waypoint_noise_m),
-        "wp9_retreat": _waypoint_jitter(RETREAT_DISTANCE, waypoint_rng, waypoint_noise_m),
+        "wp2_alignment": waypoint_noise.scalar_offset("wp2_alignment", CUP_ALIGNMENT_SCALE),
+        "wp4_standoff": waypoint_noise.scalar_offset("wp4_standoff", COUNTER_STANDOFF),
+        "wp5_pregrasp": waypoint_noise.scalar_offset("wp5_pregrasp", PREGRASP_GAP),
+        "wp9_retreat": waypoint_noise.scalar_offset("wp9_retreat", RETREAT_DISTANCE),
     }
 
     planner = FetchMotionPlanningSapienSolver(
@@ -812,10 +802,11 @@ def _planning_episode(
     )
     # The recorded TakeItBack/Veggie tapes parked the head during body drives.
     planner.head_zero_on_hold = True
-    planner.action_noise = float(action_noise)
-    planner.noise_hold = int(noise_hold)
-    planner.set_execution_noise_seed(
-        seed if execution_noise_seed is None else int(execution_noise_seed))
+    # The tape was recorded with every executed arm target perturbed, no phase.
+    configure_execution_noise(
+        planner, env, seed if execution_noise_seed is None else int(execution_noise_seed),
+        action_noise=action_noise, noise_hold=noise_hold, always=True,
+    )
 
     # Keep cup as a real obstacle throughout planning; only grasp stages may
     # later opt into contact explicitly.
@@ -834,12 +825,6 @@ def _planning_episode(
     env.track_object(task.tray, "tray")
     env.track_object(agent.tcp, "robot_tcp")
     env.track_object(agent.base_link, "robot_base")
-    env.log_event(
-        "execution_noise",
-        "arm target noise configured",
-        action_noise=planner.action_noise,
-        noise_hold=planner.noise_hold,
-    )
     env.log_event("start", "Waypoints 0-16 planning started")
     env.log_event(
         "waypoint_noise",
@@ -902,7 +887,7 @@ def _planning_episode(
         direct_skip_threshold=CUP_DIRECT_SKIP_DISTANCE,
         direct_min_counter_gap=CUP_DIRECT_MIN_COUNTER_GAP,
     )
-    before = _heading(agent)
+    before = heading(agent)
     env.log_event(
         "waypoint",
         "Waypoint 1S: direct cup approach"
@@ -946,7 +931,7 @@ def _planning_episode(
 
         planner.idle_steps(t=SETTLE_STEPS)
         planner.planner.update_from_simulation()
-        after = _heading(agent)
+        after = heading(agent)
         heading_error = _heading_error(agent, target_direction)
         if heading_error > np.deg2rad(5.0):
             env.log_event(
@@ -1062,15 +1047,12 @@ def _planning_episode(
     torso_before = float(body.qpos[0].cpu().numpy()[2])
     torso_target = float(agent.robot.get_qlimits()[0, 3, 1])
     if torso_target > torso_before + 1e-4:
-        body_target = body.qpos[0].cpu().numpy().copy()
-        for i in range(100 + SETTLE_STEPS):
-            body_target[2] = torso_before + (torso_target - torso_before) * min(
-                1.0, (i + 1) / 100
-            )
-            planner._step(planner._compose(READY_ARM_POSTURE, body_target, np.zeros(2)))
-            if planner.truncated:
-                return False
-        planner.planner.update_from_simulation()
+        move_torso_to(
+            env, planner, torso_target, total_steps=100 + SETTLE_STEPS,
+            arm_action=READY_ARM_POSTURE,
+        )
+        if planner.truncated:
+            return False
         env.log_event(
             "safety",
             "Raise torso before waypoint 3 rotation for fixture clearance",
@@ -1079,7 +1061,7 @@ def _planning_episode(
             torso_after=float(body.qpos[0][2]),
         )
 
-    heading_before = _heading(agent)
+    heading_before = heading(agent)
     env.log_event(
         "waypoint",
         "Waypoint 3: turn toward cup",
@@ -1106,7 +1088,7 @@ def _planning_episode(
 
     planner.idle_steps(t=SETTLE_STEPS)
     planner.planner.update_from_simulation()
-    heading_after = _heading(agent)
+    heading_after = heading(agent)
     heading_error = _heading_error(agent, cup_direction)
     success = heading_error <= np.deg2rad(5.0)
     print(
@@ -1297,19 +1279,10 @@ def _planning_episode(
                 (torso_before - torso_target) / (TORSO_SPEED * task.control_timestep)
             )),
         )
-        lower_torso_smooth(
-            env,
-            planner,
-            target_drop=torso_before - torso_target,
-            total_steps=lower_steps,
-            vis=vis,
-            arm_action=arm_hold,
+        move_torso_to(
+            env, planner, torso_target, total_steps=lower_steps,
+            vis=vis, arm_action=arm_hold, hold_steps=SETTLE_STEPS,
         )
-        body_target = body.qpos[0].cpu().numpy().copy()
-        body_target[2] = torso_target
-        for _ in range(SETTLE_STEPS):
-            planner._step(planner._compose(arm_hold, body_target, np.zeros(2)))
-        planner.planner.update_from_simulation()
     torso_after = float(body.qpos[0][2])
     if planner.truncated or abs(torso_after - torso_target) > 0.01:
         env.log_event(
@@ -1513,15 +1486,12 @@ def _planning_episode(
         )),
     )
     arm_hold = agent.controller.controllers["arm"].qpos[0].cpu().numpy().copy()
-    body_target = body.qpos[0].cpu().numpy().copy()
-    for i in range(lift_steps + SETTLE_STEPS):
-        body_target[2] = torso_before_lift + (
-            torso_target_lift - torso_before_lift
-        ) * min(1.0, (i + 1) / lift_steps)
-        planner._step(planner._compose(arm_hold, body_target, np.zeros(2)))
-        if planner.truncated:
-            return False
-    planner.planner.update_from_simulation()
+    move_torso_to(
+        env, planner, torso_target_lift, total_steps=lift_steps + SETTLE_STEPS,
+        arm_action=arm_hold,
+    )
+    if planner.truncated:
+        return False
     remaining_lift = tcp_z_before_lift + lift_height - float(agent.tcp.pose.p[0][2])
     if remaining_lift > 0.01:
         lift_tcp = agent.tcp.pose.sp
@@ -1790,7 +1760,7 @@ def _planning_episode(
     tray_direction = np.r_[axis, 0.0]
     if np.dot(tray_xy - base_xy, tray_direction[:2]) < 0:
         tray_direction = -tray_direction
-    heading_before = _heading(agent)
+    heading_before = heading(agent)
     result = env.log_motion(
         "Waypoint 10 rotate toward tray",
         planner.rotate_base_z,
@@ -1802,7 +1772,7 @@ def _planning_episode(
         return False
     planner.idle_steps(t=SETTLE_STEPS)
     planner.planner.update_from_simulation()
-    heading_after = _heading(agent)
+    heading_after = heading(agent)
     heading_error = _heading_error(agent, tray_direction)
     grasped_after_turn = bool(task.agent.is_grasping(task.cup).item())
     tcp_cup_distance = _tcp_to(agent, task.cup.pose.p[0].cpu().numpy()[:3])
@@ -1954,7 +1924,7 @@ def _planning_episode(
     if np.dot(tray_before_turn[:2] - base_before_turn[:2], tray_approach_axis) < 0:
         tray_approach_axis = -tray_approach_axis
     tray_approach_direction = np.r_[tray_approach_axis, 0.0]
-    heading_before = _heading(agent)
+    heading_before = heading(agent)
     env.log_event(
         "waypoint",
         "Waypoint 12: collision-checked turn toward tray",
@@ -1979,7 +1949,7 @@ def _planning_episode(
     base_after_turn = agent.base_link.pose.p[0].cpu().numpy()[:3].copy()
     arm_after_turn = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
     torso_after_turn = float(body.qpos[0].cpu().numpy()[2])
-    heading_after = _heading(agent)
+    heading_after = heading(agent)
     heading_error = _heading_error(agent, tray_approach_direction)
     base_drift = float(np.linalg.norm(base_after_turn[:2] - base_before_turn[:2]))
     robot_axis_error = abs(float(np.dot(
@@ -2089,14 +2059,7 @@ def _planning_episode(
             torso_retry_before = float(body.qpos[0].cpu().numpy()[2])
             torso_retry_target = max(torso_retry_before, 0.386)
             if torso_retry_target > torso_retry_before + 1e-4:
-                for i in range(80):
-                    arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-                    body_target = body.qpos[0].cpu().numpy().copy()
-                    body_target[2] = torso_retry_before + (
-                        torso_retry_target - torso_retry_before
-                    ) * (i + 1) / 80
-                    env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
-                planner.planner.update_from_simulation()
+                move_torso_to(env, planner, torso_retry_target, total_steps=80)
                 env.log_event(
                     "waypoint_plan",
                     "Waypoint 13 retry with raised torso clearance",
@@ -2109,39 +2072,20 @@ def _planning_episode(
                     target_base,
                     freeze_arm=True,
                 )
-                if result != -1 and torso_retry_target > torso_retry_before + 1e-4:
-                    for i in range(80):
-                        arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-                        body_target = body.qpos[0].cpu().numpy().copy()
-                        body_target[2] = torso_retry_target + (
-                            torso_retry_before - torso_retry_target
-                        ) * (i + 1) / 80
-                        env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
-                    for _ in range(80):
-                        arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-                        body_target = body.qpos[0].cpu().numpy().copy()
-                        body_target[2] = torso_retry_before
-                        env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
-                        if abs(float(body.qpos[0].cpu().numpy()[2]) - torso_retry_before) <= 0.01:
-                            break
-                    planner.planner.update_from_simulation()
+                if result != -1:
+                    # Advance succeeded: back to the pre-retry height and settle.
+                    move_torso_to(
+                        env, planner, torso_retry_before, total_steps=80,
+                        hold_steps=80, settle_tolerance=0.01,
+                    )
         if result == -1:
             if torso_retry_target > torso_retry_before + 1e-4:
-                for i in range(80):
-                    arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-                    body_target = body.qpos[0].cpu().numpy().copy()
-                    body_target[2] = torso_retry_target + (
-                        torso_retry_before - torso_retry_target
-                    ) * (i + 1) / 80
-                    env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
-                for _ in range(80):
-                    arm = agent.controller.controllers["arm"].qpos[0].cpu().numpy()
-                    body_target = body.qpos[0].cpu().numpy().copy()
-                    body_target[2] = torso_retry_before
-                    env.step(np.hstack([arm, planner.gripper_state, body_target, np.zeros(2)]))
-                    if abs(float(body.qpos[0].cpu().numpy()[2]) - torso_retry_before) <= 0.01:
-                        break
-                planner.planner.update_from_simulation()
+                # Drive failed while raised: back to the pre-retry height, then hold
+                # there until it settles before the contact-guarded last resort.
+                move_torso_to(
+                    env, planner, torso_retry_before, total_steps=80,
+                    hold_steps=80, settle_tolerance=0.01,
+                )
 
             # The last resort is still monitored for new robot/environment
             # contacts; abort rather than driving through a physical collision.

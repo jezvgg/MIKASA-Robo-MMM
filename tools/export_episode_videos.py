@@ -7,7 +7,7 @@ script reads that table, takes the matching stretch of the file and re-encodes i
 which QuickTime, browsers and messengers play (our files are H.264 yuv444p, which most of them do not).
 
     # from the Hub (downloads only meta/ and the video files the episodes need)
-    python tools/export_episode_videos.py nurtayev-d/cabinetsearch-ag-1000ep --episodes 0 5 --out clips
+    python tools/export_episode_videos.py MIKASA-Robo-MMM/MIKASA-Robo-MMM --subdir cabinetsearch --episodes 0 5 --out clips
     # the organization's repo keeps each task in its own folder
     python tools/export_episode_videos.py MIKASA-Robo-MMM/MIKASA-Robo-MMM --subdir veggie --episodes 0 --out clips
     # from a local copy, all three cameras side by side in one clip

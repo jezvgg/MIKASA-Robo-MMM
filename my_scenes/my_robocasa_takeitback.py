@@ -5,12 +5,12 @@ import numpy as np
 import sapien
 import torch
 import trimesh
-from mani_skill import ASSET_DIR
 from mani_skill.sensors.camera import CameraConfig
 from mani_skill.utils import sapien_utils
 from mani_skill.utils.registration import register_env
 from mani_skill.utils.structs import Actor, Pose
 from .base_robocasa import BaseRoboCasaSimple
+from utils.robocasa_utils import load_objaverse_actor, objaverse_index
 from utils.scene_utils import get_actor_size
 from utils.mikasa.assisted_grasp import AssistedGraspTask
 
@@ -21,6 +21,11 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
     area every episode; the robot spawns at a random free floor spot. The task:
     carry the cup from its spot to the baking tray and back to its initial
     spot."""
+
+    INSTRUCTIONS = (
+        "Pick up the cup standing on the counter, put it onto the baking tray, "
+        "then pick it up again and return it to the spot where it stood.",
+    )
 
     def _assisted_grasp_objects(self):
         return [self.cup]
@@ -54,7 +59,6 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
     INITIAL_ARM_JITTER = 0.03
 
     cup_pos: np.ndarray  # [N, 3] initial cup position per env
-    camera_pos: np.ndarray
     agent_pose: sapien.Pose
 
     cup: Actor
@@ -67,20 +71,18 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
     def _load_scene(self, options: dict):
         super()._load_scene(options)
 
-        # --- cup (same objaverse asset as before) ---
-        cup_path = os.path.join(
-            ASSET_DIR,
-            "scene_datasets/robocasa_dataset/assets/objects/objaverse/cup/cup_2/model.xml",
-        )
-        loader = self.scene.create_mjcf_loader()
-        loader.visual_groups = [1]
-        builder = loader.parse(str(cup_path), package_dir=os.path.dirname(cup_path))[
-            "actor_builders"
-        ][0]
+        # --- cup: the objaverse instance the recordings from this task used ---
         spawn = self.counter_pos.copy()
         spawn[2] = self._counter_top() + 1.0  # above the counter; episodes re-place it
-        builder.initial_pose = sapien.Pose(p=spawn)
-        self.cup = builder.build_dynamic(name="cup")
+        self.cup = load_objaverse_actor(
+            self,
+            "cup",
+            "cup",
+            sapien.Pose(p=spawn),
+            index=objaverse_index("cup", "cup_2"),
+            # Native MJCF size: this task's placements were measured on it.
+            scale=1.0,
+        )
         self.cup_half = get_actor_size(self.cup) / 2
 
         # --- baking tray (visual + box collision matching its size) ---
@@ -92,11 +94,6 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
         self.tray = tb.build_dynamic(name="baking_tray")
 
         self.cup_zone, self.tray_zone = self._split_zones()
-
-        self.camera_pos = self.counter_pos.copy()
-        self.camera_pos[0] -= self.counter_size[0] / 4
-        self.camera_pos[1] -= self.counter_size[1] / 2
-        self.camera_pos[2] += self.counter_size[2] / 2
 
     def _initialize_episode(self, env_idx: torch.Tensor, options: dict):
         super()._initialize_episode(env_idx, options)  # random free robot spawn
@@ -173,9 +170,6 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
     # Counter zones for cup and tray
     # ------------------------------------------------------------------ #
 
-    def _counter_top(self) -> float:
-        return self.counter_pos[2] + self.counter_size[2] / 2
-
     def _split_zones(self):
         """Split the usable counter area into a cup zone (front strip, clear of
         the wall-cabinet overhang so the cup can be lifted) and a tray zone (the
@@ -216,27 +210,6 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
             [rng.uniform(r[0] + half[0], r[1] - half[0]), (r[2] + r[3]) / 2]
         )
 
-    @staticmethod
-    def _sample_in_rects(rects, rng, half):
-        """Uniform [x, y] in a random rect (area-weighted) that fits half extents."""
-        if rects is None:
-            return None
-        ok = [
-            r
-            for r in rects
-            if r[1] - r[0] >= 2 * half[0] and r[3] - r[2] >= 2 * half[1]
-        ]
-        if not ok:
-            return None
-        areas = np.array([(r[1] - r[0]) * (r[3] - r[2]) for r in ok])
-        r = ok[rng.choice(len(ok), p=areas / areas.sum())]
-        return np.array(
-            [
-                rng.uniform(r[0] + half[0], r[1] - half[0]),
-                rng.uniform(r[2] + half[1], r[3] - half[1]),
-            ]
-        )
-
     def _sample_tray(self, rng, half):
         """Sample the tray in the reachable band: y pinned to the band center
         (the band is exactly one tray tall), x uniform across the zone rect."""
@@ -250,19 +223,6 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
         return np.array(
             [rng.uniform(r[0] + half[0], r[1] - half[0]), (r[2] + r[3]) / 2]
         )
-
-    def _sample_separated(self, rng, half_a, half_b, min_dist=0.35):
-        """Fallback when a zone is too small: sample both in the whole usable
-        area, keeping them at least min_dist apart (different spots)."""
-        a = b = None
-        for _ in range(200):
-            a = self._sample_in_rects(self.usable_regions, rng, half_a)
-            b = self._sample_in_rects(self.usable_regions, rng, half_b)
-            if a is not None and b is not None and np.linalg.norm(a - b) >= min_dist:
-                return a, b
-        if a is None or b is None:
-            raise RuntimeError("Usable counter area too small for cup and tray")
-        return a, b
 
     # ------------------------------------------------------------------ #
     # Task logic
@@ -297,14 +257,7 @@ class MyRoboCasaSceneTakeItBack(AssistedGraspTask, BaseRoboCasaSimple):
         returned_to_initial = (xy_dist_init <= 0.15) & (z_dist_init <= 0.10) & (~is_grasped) & is_static
 
         success = self.placed_on_tray & returned_to_initial
-        return dict(success=success)
-
-    @property
-    def _default_sensor_configs(self):
-        pose = sapien_utils.look_at(self.camera_pos, self.counter_pos)
-        return [
-            CameraConfig("base_camera", pose, 128, 128, 60 * np.pi / 180, 0.01, 100)
-        ]
+        return {"success": success}
 
     @property
     def _default_human_render_camera_configs(self):

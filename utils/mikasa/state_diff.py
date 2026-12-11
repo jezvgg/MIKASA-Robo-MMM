@@ -1,6 +1,6 @@
 """What changed between two moments of an episode, as text an LLM agent can read.
 
-    python -m utils.mikasa.state_diff --task MyRoboCasa-v1 --scene-idx 0 --at 0,5,20
+    python -m utils.mikasa.state_diff --task MyRoboCasa_TakeItBack-v1 --at 0,5,20
     python -m utils.mikasa.state_diff --task MikasaSeasonDish-v0 --at 0,30,60
     python -m utils.mikasa.state_diff --at 0,10 --frames /tmp/sd --objects cup,bowl
 
@@ -8,7 +8,7 @@ This is the repo's answer to CaP-X's Visual Differencing Module, and it exists
 because of the one measurement in that paper that changes how we work: feeding a
 coding agent raw RGB frames each turn scored *worse* than giving it no images at
 all, while a structured **text description of the difference between two
-observations** beat both (`docs/coding-agent-primer.md` §2, tier M3 vs M1/M2).
+observations** beat both.
 Their VDM is a second VLM captioning frames; ours does not need one, because in
 simulation the state is right there — poses, grasp flags, and the `info` dict the
 env already hands back. So when you are debugging why an oracle stalls or why
@@ -19,11 +19,11 @@ Three lines of house rules are baked in:
 - **`agent.base_link.pose`, never `agent.robot.pose`.** Fetch drives through
   root_x/root_y/root_z_rotation joints (fetch.urdf:21,28,35), so the articulation
   root stays at the spawn point all episode and `robot.pose` reports "the base
-  never moved" no matter where the robot drove (`station_checklist.py:583-586`).
+  never moved" no matter where the robot drove.
 - **`info` comes from `reset`/`step`, never from calling `env.evaluate()`.** Tasks
   here latch state inside `evaluate()`, and an out-of-band call advances that latch
-  a step early — three existing call sites already do this (`AGENTS.md`, the
-  season_dish section). `snapshot()` takes `info` as an argument for that reason.
+  a step early — three existing call sites already do this (the season_dish
+  section). `snapshot()` takes `info` as an argument for that reason.
 - **`obs_mode="state"`, not `"rgb"`.** `sapien_env.py:589` calls
   `torch.cuda.synchronize()` unconditionally at the end of every sensor read, so
   `obs_mode="rgb"` hard-crashes on a CPU-only torch build. `--frames` gets its
@@ -40,6 +40,8 @@ import argparse
 import json
 import math
 import sys
+
+from utils.jsonable import scalar_bool
 
 #: Below these, a difference is sensor/solver noise rather than motion. 5 mm is
 #: about the resting jitter of a settled RoboCasa object over a few hundred steps.
@@ -178,7 +180,7 @@ def snapshot(env, info=None, objects=None) -> dict:
         info: the `info` dict returned by `env.reset` or `env.step`, or None. It is
             passed in rather than fetched because `env.evaluate()` is not
             side-effect-free in this repo — tasks that latch state advance the latch
-            when it is called out of band (`AGENTS.md`, season_dish section).
+            when it is called out of band (the season_dish section).
         objects: attribute names on `env.unwrapped` to record. Default is every
             attribute holding a `mani_skill.utils.structs.Actor`, skipping names
             that start with `_`. An explicit name that does not exist raises.
@@ -194,7 +196,7 @@ def snapshot(env, info=None, objects=None) -> dict:
 
     Example:
         >>> import gymnasium as gym, utils.mikasa  # doctest: +SKIP
-        >>> env = gym.make("MyRoboCasa-v1", num_envs=1, robot_uids="ds_fetch",
+        >>> env = gym.make("MyRoboCasa_TakeItBack-v1", num_envs=1, robot_uids="ds_fetch",
         ...                control_mode="pd_joint_pos", obs_mode="state")  # doctest: +SKIP
         >>> obs, info = env.reset(seed=3, options={"reconfigure": True})  # doctest: +SKIP
         >>> s0 = snapshot(env, info)  # doctest: +SKIP
@@ -477,7 +479,7 @@ def backend_kwargs() -> dict:
         >>> kw = backend_kwargs()
         >>> sorted(kw)
         ['render_backend', 'sim_backend']
-        >>> env = gym.make("MyRoboCasa-v1", num_envs=1, **kw)  # doctest: +SKIP
+        >>> env = gym.make("MyRoboCasa_TakeItBack-v1", num_envs=1, **kw)  # doctest: +SKIP
     """
     import torch
 
@@ -497,7 +499,7 @@ def build_env(task: str, scene_idx=0, render_size: int = 256):
     would reject the kwarg (`utils.test_planner.accepts_scene_idx`).
 
     Args:
-        task: registered env id, e.g. `"MyRoboCasa-v1"`.
+        task: registered env id, e.g. `"MyRoboCasa_TakeItBack-v1"`.
         scene_idx: kitchen index, or None to leave the draw random. Ignored with a
             note on stderr for tasks that do not accept it.
         render_size: width and height of the human render camera, in pixels.
@@ -506,7 +508,7 @@ def build_env(task: str, scene_idx=0, render_size: int = 256):
         The `gym.Env`. Not reset — the caller owns the seed.
 
     Example:
-        >>> env = build_env("MyRoboCasa-v1", scene_idx=0)  # doctest: +SKIP
+        >>> env = build_env("MyRoboCasa_TakeItBack-v1", scene_idx=0)  # doctest: +SKIP
         >>> obs, info = env.reset(seed=3, options={"reconfigure": True})  # doctest: +SKIP
         >>> env.close()  # doctest: +SKIP
     """
@@ -588,14 +590,6 @@ def save_frames(env, out_dir, step: int) -> list:
     return written
 
 
-def _flag(value) -> bool:
-    """`terminated`/`truncated` as a bool, whether it arrived as a tensor or not."""
-    try:
-        return bool(value[0])
-    except (TypeError, IndexError, KeyError):
-        return bool(value)
-
-
 def run(task: str, scene_idx=0, seed: int = 3, at=(0, 10),
         frames=None, objects=None, render_size: int = 256) -> list:
     """Roll one episode out under a fixed policy and print snapshots and diffs.
@@ -617,7 +611,7 @@ def run(task: str, scene_idx=0, seed: int = 3, at=(0, 10),
         `<frames>/poses.json` when `frames` is given.
 
     Example:
-        >>> snaps = run("MyRoboCasa-v1", scene_idx=0, seed=3, at=(0, 5))  # doctest: +SKIP
+        >>> snaps = run("MyRoboCasa_TakeItBack-v1", scene_idx=0, seed=3, at=(0, 5))  # doctest: +SKIP
         >>> [s["step"] for s in snaps]  # doctest: +SKIP
         [0, 5]
     """
@@ -648,10 +642,10 @@ def run(task: str, scene_idx=0, seed: int = 3, at=(0, 10),
                 result = hold_still(env, to_go)
                 _, _, terminated, truncated, info = result
                 current = int(env.unwrapped.elapsed_steps[0])
-                if _flag(terminated) or _flag(truncated):
+                if scalar_bool(terminated) or scalar_bool(truncated):
                     stopped = (
                         f"episode ended at step {current} "
-                        f"(terminated={_flag(terminated)}, truncated={_flag(truncated)})"
+                        f"(terminated={scalar_bool(terminated)}, truncated={scalar_bool(truncated)})"
                     )
             taken = snapshot(env, info, objects=objects)
             if out_dir is not None:
@@ -709,7 +703,7 @@ def parse_args(argv=None):
         ('MikasaSeasonDish-v0', '0,30,60', 0)
     """
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--task", default="MyRoboCasa-v1", help="registered env id")
+    p.add_argument("--task", default="MyRoboCasa_TakeItBack-v1", help="registered env id")
     p.add_argument("--scene-idx", type=int, default=0, help="pin the kitchen")
     p.add_argument("--seed", type=int, default=3)
     p.add_argument("--at", default="0,10", help="comma-separated step indices")
@@ -731,7 +725,7 @@ def main(argv=None) -> int:
         lose the one piece of information you ran it for.
 
     Example:
-        >>> main(["--task", "MyRoboCasa-v1", "--at", "0,5"])  # doctest: +SKIP
+        >>> main(["--task", "MyRoboCasa_TakeItBack-v1", "--at", "0,5"])  # doctest: +SKIP
         0
     """
     args = parse_args(argv)

@@ -13,24 +13,16 @@ from planners.myrobocasa_takeit_planner import (
     _plan_straight_arm_translation,
     _pregrasp_drive_distance,
     _torso_height_target,
-    _waypoint_jitter,
 )
-from robots.fetch.extand import FetchMotionPlanningSapienSolver
+from utils.mikasa.execution_noise import ExecutionNoise
+from utils.mikasa.waypoint_noise import WaypointNoise
 
 
-def _noise_state(seed):
-    state = SimpleNamespace(
-        action_noise=0.001,
-        noise_hold=2,
-        _execution_noise_rng=np.random.default_rng(),
-        _execution_noise=None,
-        _execution_noise_steps=0,
+def _noise(seed):
+    return ExecutionNoise(
+        seed=seed, action_noise=0.001, noise_hold=2,
+        log=lambda *args, **kwargs: None,
     )
-    state._reset_execution_noise = lambda: (
-        FetchMotionPlanningSapienSolver._reset_execution_noise(state)
-    )
-    FetchMotionPlanningSapienSolver.set_execution_noise_seed(state, seed)
-    return state
 
 
 def _straight_planner(collisions=0):
@@ -149,12 +141,15 @@ def test_torso_target_matches_pregrasp_height_and_clamps_to_joint_limits():
     assert _torso_height_target(target, 0.98, 1.15, limits) == limits[1]
 
 
-def test_waypoint_jitter_is_seeded_and_bounded():
+def test_relative_waypoint_noise_is_seeded_and_bounded():
     scale = np.array([0.28, 0.25, 0.12, 0.15])
-    first_rng = np.random.default_rng(7)
-    replay_rng = np.random.default_rng(7)
-    first = np.array([_waypoint_jitter(s, first_rng) for s in scale])
-    replay = np.array([_waypoint_jitter(s, replay_rng) for s in scale])
+
+    def draw(seed):
+        noise = WaypointNoise(seed, WAYPOINT_NOISE, lambda *args, **kwargs: None,
+                              relative=True)
+        return np.array([noise.scalar_offset("wp", s) for s in scale])
+
+    first, replay = draw(7), draw(7)
 
     assert np.array_equal(first, replay)
     assert np.all(np.abs(first) <= scale * WAYPOINT_NOISE)
@@ -193,27 +188,24 @@ def test_episode_execution_metrics_include_sim_time_and_rate():
 
 def test_execution_noise_is_seeded_and_held_for_configured_steps():
     action = np.zeros(7)
-    first = _noise_state(7)
-    replay = _noise_state(7)
+    first, replay = _noise(7), _noise(7)
 
-    draw_1 = FetchMotionPlanningSapienSolver._apply_execution_noise(first, action)
-    draw_2 = FetchMotionPlanningSapienSolver._apply_execution_noise(first, action)
-    draw_3 = FetchMotionPlanningSapienSolver._apply_execution_noise(first, action)
-    replay_draw = FetchMotionPlanningSapienSolver._apply_execution_noise(replay, action)
+    with first.phase("carry"), replay.phase("carry"):
+        draw_1 = first.apply(action, 0)
+        draw_2 = first.apply(action, 1)
+        draw_3 = first.apply(action, 2)
+        replay_draw = replay.apply(action, 0)
 
     assert np.array_equal(draw_1, draw_2)
     assert not np.array_equal(draw_2, draw_3)
     assert np.array_equal(draw_1, replay_draw)
 
 
-def test_execution_noise_can_be_disabled_for_selected_motion_phases():
-    action = np.zeros(7)
-    state = _noise_state(7)
-    state.execution_noise_enabled = False
+def test_execution_noise_is_off_outside_a_phase():
+    action = np.full(7, 0.3)
+    noise = _noise(7)
 
-    disabled = FetchMotionPlanningSapienSolver._apply_execution_noise(state, action)
-    np.testing.assert_array_equal(disabled, action)
-
-    state.execution_noise_enabled = True
-    enabled = FetchMotionPlanningSapienSolver._apply_execution_noise(state, action)
-    assert not np.array_equal(enabled, action)
+    np.testing.assert_array_equal(noise.apply(action, 0), action)
+    with noise.phase("carry"):
+        assert not np.array_equal(noise.apply(action, 0), action)
+    np.testing.assert_array_equal(noise.apply(action, 10), action)

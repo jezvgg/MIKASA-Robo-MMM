@@ -94,7 +94,76 @@ def capture_stdout(output_path=None):
         yield
 
 
-class PlannerLogger(gym.Wrapper):
+class EventLogHost(gym.Wrapper):
+    """Step-observer and event host shared by every planner-facing logger.
+
+    Planners call ``env.add_step_observer``, ``env.remove_step_observer`` and
+    ``env.log_event`` on whatever env they are handed. Those methods live here so
+    `PlannerLogger` (files) and `NullPlannerLogger` (console only) cannot drift
+    apart; the file writing and the console printing stay in the subclasses.
+    """
+
+    def __init__(self, env):
+        super().__init__(env)
+        self._step = 0
+        #: Steps across resets: a planner that resets at the end (the legacy
+        #: `planning()` does) would otherwise report the episode's length as 0.
+        self._total_steps = 0
+        self._step_observers = []
+
+    @property
+    def total_steps(self):
+        """Control steps across resets: `_step` restarts at each reset."""
+        return self._total_steps
+
+    def add_step_observer(self, callback):
+        self._step_observers.append(callback)
+        return callback
+
+    def remove_step_observer(self, callback):
+        self._step_observers.remove(callback)
+
+    def step(self, action):
+        self._step += 1
+        self._total_steps += 1
+        out = self.env.step(action)
+        for observer in tuple(self._step_observers):
+            observer()
+        return out
+
+    def reset(self, *args, **kwargs):
+        self._step = 0
+        return self.env.reset(*args, **kwargs)
+
+    # Planner-facing logging API. `NullPlannerLogger` keeps these as no-ops; the
+    # planners do not distinguish "logging requested" from "logging available".
+    def track_object(self, handle, name):
+        return None
+
+    def track_task_actors(self, task, names=None):
+        return {}
+
+    def record_episode_spec(self, spec):
+        return None
+
+    def log_motion(self, stage, fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    def finish(self):
+        return None
+
+    def log_event(self, event, message="", **extra):
+        step = int(np.asarray(self.env.unwrapped.elapsed_steps).reshape(-1)[0])
+        tail = " ".join(f"{k}={v}" for k, v in extra.items())
+        print(f"[event] step={step} {event} {message} {tail}".rstrip(), flush=True)
+        return {"step": step, "event": event, "message": message, **extra}
+
+
+class NullPlannerLogger(EventLogHost):
+    """`PlannerLogger`'s event/observer host without files, printing instead."""
+
+
+class PlannerLogger(EventLogHost):
     """Wraps an env so every ``env.step`` is observed by the planners' logging.
 
     Writes into ``<log_dir>/<name>/``:
@@ -121,8 +190,6 @@ class PlannerLogger(gym.Wrapper):
             self.log_freq = max(1, int(log_freq or 1))
         except (TypeError, ValueError) as e:
             raise ValueError(f"invalid log_freq {log_freq!r}") from e
-        self._step = 0
-        self._total_steps = 0
         # Flush the event log in batches instead of per event: per-event flush()
         # from W parallel workers is a metadata storm on NFS. 64 events is well
         # under a second of planner output, so nothing observable is lost.
@@ -133,7 +200,6 @@ class PlannerLogger(gym.Wrapper):
         except OSError as e:
             raise OSError(f"cannot create event log in {self.dir}: {e}") from e
         self._objs = {}  # name -> open csv file handle
-        self._step_observers = []
         self._finished = False
 
     # --- public API -----------------------------------------------------
@@ -175,13 +241,6 @@ class PlannerLogger(gym.Wrapper):
             label: self.track_object(handle, label)
             for label, handle in candidates
         }
-
-    def add_step_observer(self, callback):
-        self._step_observers.append(callback)
-        return callback
-
-    def remove_step_observer(self, callback):
-        self._step_observers.remove(callback)
 
     def log_event(self, event, message="", **extra):
         rec = {
@@ -238,24 +297,14 @@ class PlannerLogger(gym.Wrapper):
 
     # --- gym interface --------------------------------------------------
     def step(self, action):
-        self._step += 1
-        self._total_steps += 1
-        obs, reward, terminated, truncated, info = self.env.step(action)
-        for observer in tuple(self._step_observers):
-            observer()
+        out = super().step(action)
         if self.log_freq and self._step % self.log_freq == 0:
             for name in list(self._objs):
                 self._write_row(name)
-        return obs, reward, terminated, truncated, info
-
-    @property
-    def total_steps(self):
-        """Control steps across resets: `_step` restarts at each reset."""
-        return self._total_steps
+        return out
 
     def reset(self, *args, **kwargs):
-        self._step = 0
-        result = self.env.reset(*args, **kwargs)
+        result = super().reset(*args, **kwargs)
         seed = kwargs.get("seed", args[0] if args else None)
         self.log_event("reset", **({} if seed is None else {"seed": seed}))
         return result

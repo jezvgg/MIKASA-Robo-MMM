@@ -10,16 +10,13 @@ from pathlib import Path
 import numpy as np
 
 from utils.collection.contract import ACTION_REPEAT
+from utils.policy_contract import OBSERVATION_CAMERAS
 from utils.policies.data import CAMERAS, FetchDataset
+from utils.policies.robomme import IMAGE_KEYS, IMAGE_NAMES
+from utils.task_registry import dataset_keys
 
-ENVIRONMENTS = {
-    "cabinetsearch": "MikasaCabinetSearch5-v0",
-    "depthrecall": "MikasaDepthRecall-v1",
-    "samedrawer": "MikasaSameDrawer-v0",
-    "seasondish": "MikasaSeasonDish-v0",
-    "takeitback": "MyRoboCasa_TakeItBack-v1",
-    "veggie": "MyRoboCasa_FridgeVeggies-v1",
-}
+# The registry owns the dataset key -> environment id mapping; this module only reads it.
+ENVIRONMENTS = {key: spec.env_id for key, spec in dataset_keys().items()}
 # Tasks whose scene needs an explicit kitchen: `MikasaSameDrawer-v0` builds a
 # four-drawer column, and only some RoboCasa layouts own `stack_1_main_group_4`.
 # Leaving the choice to the default pick raises `no fixture matching ...`.
@@ -132,9 +129,15 @@ class RoboMMEClient:
         self.frames = 0
 
     def ingest(self, observation):
-        reply = self.client.infer({"add_buffer": True,
-            "images": observation["observation/image"][None, None],
-            "state": observation["observation/state"][None]})
+        # The fork buffers every camera of the served modality config (`robomme.Inputs`
+        # names them); ingesting only the base frame leaves the memory tensors with one
+        # stale view and no hand/gripper evidence.
+        reply = self.client.infer({
+            "add_buffer": True,
+            "images": {name: np.asarray(observation[key])[None, None]
+                       for name, key in zip(IMAGE_NAMES, IMAGE_KEYS)},
+            "state": np.asarray(observation["observation/state"], dtype=np.float32)[None],
+        })
         if reply.get("add_buffer_finished") is not True:
             raise RuntimeError("server did not confirm history ingestion")
         self.frames += 1
@@ -143,9 +146,8 @@ class RoboMMEClient:
         return finite_actions(self.client.infer(observation)["actions"])
 
 
-# Video keys of the served modality config, in the order of `CAMERAS` images below.
-HAMLET_VIDEO_KEYS = ("image", "wrist_image", "side_image")
-# Action groups of the served modality config, in 13-D layout order.
+# Mirrors `utils/policies/fetch_n16_config.ACTION_KEYS` (that module imports gr00t, and
+# this file runs in the RoboMME environment), in 13-D layout order.
 HAMLET_ACTION_GROUPS = ("single_arm", "gripper", "base_motion", "torso", "control_mode")
 HAMLET_STATE_SLICES = {"single_arm": slice(0, 7), "gripper": slice(7, 8),
                        "base_motion": slice(8, 11), "torso": slice(11, 12)}
@@ -223,8 +225,11 @@ class HamletClient:
     def __init__(self, host, port, supervisor=None):
         from gr00t.policy.server_client import PolicyClient
         import zmq
+        from utils.policies.hamlet_runtime import HAMLET_VIDEO_KEYS
+
         self.client = PolicyClient(host=host, port=port, timeout_ms=180000)
         self.socket = self.client.socket
+        self.video_keys = HAMLET_VIDEO_KEYS
         self.timeouts(zmq)
         self.supervisor = supervisor
 
@@ -244,11 +249,10 @@ class HamletClient:
         pass
 
     def infer(self, observation):
-        images = [observation[key] for key in (
-            "observation/image", "observation/hand_image", "observation/side_image")]
+        images = [observation[key] for key in OBSERVATION_CAMERAS]
         state = np.asarray(observation["observation/state"], dtype=np.float32)
         raw = {"video": {name: image[None, None]
-                         for name, image in zip(HAMLET_VIDEO_KEYS, images)},
+                         for name, image in zip(self.video_keys, images)},
                "state": {group: state[index][None, None]
                          for group, index in HAMLET_STATE_SLICES.items()},
                "language": {HAMLET_LANGUAGE_KEY: [[observation["prompt"]]]}}

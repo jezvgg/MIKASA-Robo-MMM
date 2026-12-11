@@ -1,20 +1,55 @@
+"""Shared base for the RoboCasa kitchen scenes.
+
+`DsFetchScene` holds the three ds_fetch conventions every kitchen scene here
+relies on; `BaseRoboCasaScene` owns the kitchen build, the Fetch start at the
+parking pose and the counter-top helpers, and `BaseRoboCasaSimple` derives the
+usable counter area and the free floor spawn.
+"""
+
 import numpy as np
 import sapien
 import torch
 from mani_skill.envs.sapien_env import BaseEnv
 from mani_skill.utils.scene_builder.robocasa.scene_builder import RoboCasaSceneBuilder
 from mani_skill.utils.structs import Pose
-from utils.scene_utils import degree_to_quanterion, subtract_rect
+from utils.robocasa_utils import parking_pose
+from utils.scene_utils import degree_to_quanterion, exempt_ds_fetch_from_kitchen, subtract_rect
 
-class BaseRoboCasaScene(BaseEnv):
-    SUPPORTED_ROBOTS = ["fetch", "ds_fetch", "none"]
-    SUPPORTED_REWARD_MODES = ["none"]
-    FIXTURE_SEED: int = None
+
+class DsFetchScene:
+    """Mixin for a kitchen task env driven by the project's `ds_fetch` agent.
+
+    Put it before `BaseEnv` in the bases. It holds the camera, start-pose and
+    collision-filter conventions that would otherwise be copy-pasted into every
+    scene file.
+    """
+
+    @property
+    def _default_sensor_configs(self):
+        """No policy cameras: the VLA contract owns the three reference cameras
+        (left/right base link and hand) and nothing else may be rendered."""
+        return []
+
+    def _load_agent(self, options: dict):
+        # Parking pose until an episode places the robot; see utils.robocasa_utils.
+        super()._load_agent(options, parking_pose(self))
+
+    def _fix_ds_fetch_collision_bits(self) -> None:
+        """Let the wheels pass through kitchen fixtures, as RoboCasa's own Fetch
+        does (`scene_builder` matches the literal uid "fetch", not "ds_fetch")."""
+        exempt_ds_fetch_from_kitchen(self.agent, self.robot_uids, scope="wheels")
+
+
+class BaseRoboCasaScene(DsFetchScene, BaseEnv):
+    """RoboCasa kitchen with a ds_fetch robot and a sparse success reward."""
+
+    SUPPORTED_ROBOTS = ["ds_fetch"]
+    SUPPORTED_REWARD_MODES = ["sparse", "none"]
+    FIXTURE_SEED: int | None = None
 
     fixture_placements: dict[str, dict[str, object]]
     counter_pos: np.ndarray
     counter_size: np.ndarray
-    cup_pos: np.ndarray
 
     def __init__(self, robot_uids="ds_fetch", *args, **kwargs):
         super().__init__(robot_uids=robot_uids, *args, **kwargs)
@@ -26,6 +61,7 @@ class BaseRoboCasaScene(BaseEnv):
             self._set_episode_rng(self.FIXTURE_SEED, torch.arange(self.num_envs, device=self.device))
         self.scene_builder = RoboCasaSceneBuilder(self)
         self.scene_builder.build()
+        self._fix_ds_fetch_collision_bits()
         self.fixture_placements = {
             config["name"]
             + "_"
@@ -46,17 +82,9 @@ class BaseRoboCasaScene(BaseEnv):
             "size"
         ]
 
-    def _initialize_episode(self, env_idx: torch.Tensor, options: dict):
-        super()._initialize_episode(env_idx, options)
-        agent_pos = self.agent.robot.pose.p[0]
-        agent_pos[0] = self.cup_pos[0]
-        agent_pos[1] = self.cup_pos[1]
-        agent_pos[1] -= self.counter_size[1] * 1.6
-
-        q = degree_to_quanterion(z=180)
-
-        self.agent_pose = Pose.create_from_pq(p=agent_pos, q=q)
-        self.agent.robot.set_pose(self.agent_pose)
+    def _counter_top(self) -> float:
+        """World z of the main counter's work surface."""
+        return self.counter_pos[2] + self.counter_size[2] / 2
 
 
 class BaseRoboCasaSimple(BaseRoboCasaScene):
@@ -86,12 +114,14 @@ class BaseRoboCasaSimple(BaseRoboCasaScene):
     Z_TOL = 0.02  # z tolerance for a fixture to occupy the counter top plane (m)
     MIN_OVERLAP = 0.005  # min x/y overlap with the counter to be a blocker (m)
 
+    # counter-top object placement
+    MAX_SAMPLE_ATTEMPTS = 500
+
     # free placement
     ROBOT_RADIUS = 0.35  # fetch base ~0.54 m wide -> half-width + slack
     FIXTURE_MARGIN = 0.15  # min distance between robot base edge and fixtures
     GRID_CELL = 0.1  # free-space grid resolution
 
-    cup_pos: np.ndarray
     usable_regions: np.ndarray
     usable_area: float
     free_cells: np.ndarray  # [N, 2] candidate robot (x, y) positions on the floor
@@ -106,13 +136,12 @@ class BaseRoboCasaSimple(BaseRoboCasaScene):
         self.usable_area = float(
             sum((r[1] - r[0]) * (r[3] - r[2]) for r in self.usable_regions)
         )
-        # default focus point on the counter (task scenes may override)
-        self.cup_pos = self.counter_pos.copy()
-        self.cup_pos[1] -= self.counter_size[1] / 4
         self.free_cells = self._compute_free_cells()
 
     def _initialize_episode(self, env_idx: torch.Tensor, options: dict):
-        # random free floor spawn (BaseRoboCasaScene places the robot at a fixed spot)
+        # Restores the kitchen fixtures (and, for uid "fetch", the robot) first;
+        # the spawn below then overwrites the robot pose.
+        self.scene_builder.initialize(env_idx)
         pos = self.free_cells[self._main_rng.randint(len(self.free_cells))]
         agent_pos = self.agent.robot.pose.p[0]
         agent_pos[0] = pos[0]
@@ -150,6 +179,94 @@ class BaseRoboCasaSimple(BaseRoboCasaScene):
         return int(u)
 
     # ------------------------------------------------------------------ #
+    # Object placement on the counter top
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def sample_in_rects(rects, rng, half):
+        """Uniform [x, y] in a random rect (area-weighted) that fits half extents."""
+        if rects is None:
+            return None
+        ok = [
+            r
+            for r in rects
+            if r[1] - r[0] >= 2 * half[0] and r[3] - r[2] >= 2 * half[1]
+        ]
+        if not ok:
+            return None
+        areas = np.array([(r[1] - r[0]) * (r[3] - r[2]) for r in ok])
+        r = ok[rng.choice(len(ok), p=areas / areas.sum())]
+        return np.array(
+            [
+                rng.uniform(r[0] + half[0], r[1] - half[0]),
+                rng.uniform(r[2] + half[1], r[3] - half[1]),
+            ]
+        )
+
+    def _sample_separated(self, rng, half_a, half_b, min_dist=0.35):
+        """Fallback when a zone is too small: sample both in the whole usable
+        area, keeping them at least min_dist apart (different spots)."""
+        a = b = None
+        for _ in range(200):
+            a = self.sample_in_rects(self.usable_regions, rng, half_a)
+            b = self.sample_in_rects(self.usable_regions, rng, half_b)
+            if a is not None and b is not None and np.linalg.norm(a - b) >= min_dist:
+                return a, b
+        if a is None or b is None:
+            raise RuntimeError("Usable counter area too small for the requested objects")
+        return a, b
+
+    def _sample_separated_many(self, rng, halves, rects=None) -> list[np.ndarray]:
+        """One random [x, y] spot per object in the given rects (default: the
+        usable counter regions).
+
+        A thin strip (h ~0.04 m) cannot take free y sampling, so y is pinned to
+        the strip's south band (clear of the counter edge and the cabinet
+        overhang) and only x is sampled. Each object gets its own rect when one
+        fits; objects sharing a rect are retried with pairwise separation by
+        their inflated radii."""
+        if rects is None:
+            rects = self.usable_regions
+        radii = [float(np.linalg.norm(h[:2])) for h in halves]
+        order = sorted(range(len(halves)), key=lambda k: -radii[k])
+        placed: list[tuple[int, int, np.ndarray]] = []  # (rect idx, object idx, xy)
+        for k in order:
+            h = halves[k]
+            fit = [i for i, r in enumerate(rects) if r[1] - r[0] >= 2 * h[0]]
+            if not fit:
+                raise RuntimeError(f"Object {k} does not fit any counter region")
+            free = [i for i in fit if all(ri != i for ri, _, _ in placed)]
+            cand = free if free else fit
+            spot = None
+            for _ in range(self.MAX_SAMPLE_ATTEMPTS):
+                i = cand[rng.randint(len(cand))]
+                r = rects[i]
+                # y: a released round object ROLLS north ~5-8 cm and the
+                # strip's north edge is only a few cm from the cabinet
+                # overhang, where the arm cannot reach; sample the south part.
+                # The last object (the kinematic container) does not roll, but
+                # its AABB with a long handle is taller than the strip, so its
+                # ORIGIN is pinned without the AABB margin.
+                is_last = k == len(halves) - 1
+                y_lo = r[2] if is_last else r[2] + h[1]
+                y_hi = r[2] + (r[3] - r[2]) * 0.4
+                c = np.array([
+                    rng.uniform(r[0] + h[0], r[1] - h[0]),
+                    rng.uniform(y_lo, max(y_hi, y_lo + 0.005)),
+                ])
+                if all(
+                    np.linalg.norm(c - s) >= radii[k] + radii[j]
+                    for ri, j, s in placed
+                    if ri == i
+                ):
+                    spot = (i, c)
+                    break
+            if spot is None:
+                raise RuntimeError("Could not place all objects on the counter")
+            placed.append((spot[0], k, spot[1]))
+        return [s for _, _, s in sorted(placed, key=lambda p: p[1])]
+
+    # ------------------------------------------------------------------ #
     # Usable area on the main counter
     # ------------------------------------------------------------------ #
 
@@ -172,7 +289,7 @@ class BaseRoboCasaSimple(BaseRoboCasaScene):
     def _counter_blockers(self) -> list[np.ndarray]:
         """XY rects (clipped to the counter) of fixtures occupying the counter top."""
         c_pos, c_size = self.counter_pos, self.counter_size
-        top_z = c_pos[2] + c_size[2] / 2
+        top_z = self._counter_top()
         x0, x1 = c_pos[0] - c_size[0] / 2, c_pos[0] + c_size[0] / 2
         y0, y1 = c_pos[1] - c_size[1] / 2, c_pos[1] + c_size[1] / 2
         blockers = []

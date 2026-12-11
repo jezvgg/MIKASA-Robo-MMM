@@ -1,13 +1,13 @@
 """Run MemER's high-level policy on an observation history, from this repository.
 
-MemER is not vendored in `.venv-sim`: it pins `lerobot==0.4.4` and
+MemER runs in its own environment, not in `.venv-sim`: it pins `lerobot==0.4.4` and
 `transformers>=4.57.0` for the eval extra, which conflict with the simulation stack.
 `vla/memer/setup_memer.sh` is the training-side recipe; this module is the runtime
 counterpart and expects that environment:
 
     ~/memer-env/bin/python -m utils.policies.memer_runtime --model $HOME/models/Qwen3-VL-4B-Instruct
 
-Two constraints are load-bearing, both measured:
+MemER itself is the `third_party/memer` submodule. Two constraints are load-bearing, both measured:
 
 * `QwenStructuredPredictor` resolves its argument with `Path(model_path).resolve()`,
   so a hub id (`Qwen/Qwen3-VL-4B-Instruct`) is not accepted — pass a local directory.
@@ -25,16 +25,18 @@ from pathlib import Path
 
 import numpy as np
 
+from utils.policy_contract import CAMERAS as CONTRACT_CAMERAS
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 MEMER_ROOT = Path(
-    os.environ.get(
-        "MEMER_ROOT",
-        Path.home() / "policy-integration-20261019" / "third_party" / "memer",
-    )
+    os.environ.get("MEMER_ROOT", REPO_ROOT / "third_party" / "memer")
 )
 DEFAULT_MODEL = Path.home() / "models" / "Qwen3-VL-4B-Instruct"
-# The two Fetch cameras the MemER training runs use (`vla/memer/configs`).
-CAMERAS = ("left_base_camera_link", "fetch_hand")
-VIEW_WIDTH, VIEW_HEIGHT = 224, 224
+# The canonical camera set is the recording contract's; MemER deploys one view size
+# for every camera, so the base-view resolution is used for all three.
+CAMERAS = tuple(CONTRACT_CAMERAS)
+VIEW_WIDTH, VIEW_HEIGHT = CONTRACT_CAMERAS["left_base_camera_link"][:2]
 
 
 def load_predictor(model_path: Path | str = DEFAULT_MODEL, *, device: str = "cuda:0",

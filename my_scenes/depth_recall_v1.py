@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import sapien
@@ -43,11 +43,13 @@ from mani_skill.utils.registration import register_env
 from mani_skill.utils.structs import Pose
 from mani_skill.utils.structs.types import SceneConfig, SimConfig
 
+from my_scenes.base_robocasa import DsFetchScene
 from utils.initial_pose import randomize_initial_joints
 from utils.mikasa.assisted_grasp import AssistedGrasp, AssistedGraspConfig
-from utils.robocasa_utils import (load_objaverse_actor, objaverse_index, parking_pose,
+from utils.robocasa_utils import (load_objaverse_actor, objaverse_index,
                                   restore_task_tensor)
-from utils.scene_utils import load_pinned_kitchen, restore_fetch_rest, yaw_quat
+from utils.scene_utils import (load_pinned_kitchen, place_robot_start,
+                               restore_fetch_rest, yaw_quat)
 
 #: Everything `get_state_dict` adds beyond sim state. All of it is task MEMORY or a
 #: latch; every entry is rank <= 2 (`flatten_state_dict` ends in `torch.hstack`).
@@ -403,10 +405,10 @@ class DepthRecallV1Config:
     max_episode_steps=DepthRecallV1Config.horizon,
     asset_download_ids=["RoboCasa"],
 )
-class DepthRecallV1Task(BaseEnv):
+class DepthRecallV1Task(DsFetchScene, BaseEnv):
     """Clear the row onto the counter, keep the deepest prop, put the rest back."""
 
-    SUPPORTED_ROBOTS = ["ds_fetch", "fetch"]
+    SUPPORTED_ROBOTS = ["ds_fetch"]
     SUPPORTED_REWARD_MODES = ["sparse", "none"]
 
     cfg = DepthRecallV1Config()
@@ -441,11 +443,6 @@ class DepthRecallV1Task(BaseEnv):
     # ---------------------------------------------------------------- sensors --
 
     @property
-    def _default_sensor_configs(self):
-        # ds_fetch carries its own head and wrist rigs; a task camera would double-render.
-        return []
-
-    @property
     def _default_human_render_camera_configs(self):
         # Two views, side by side in a recorded clip. From behind: the robot, the row and
         # the counter. From the west, along the counter: the four pads and the row in the
@@ -456,9 +453,6 @@ class DepthRecallV1Task(BaseEnv):
                 CameraConfig("render_camera_side", side, 512, 512, 1.2, 0.01, 100)]
 
     # ------------------------------------------------------------------- load --
-
-    def _load_agent(self, options: dict):
-        super()._load_agent(options, parking_pose(self))
 
     def _load_scene(self, options: dict):
         """Geometry and initial poses only — never `set_pose` (discarded by `_setup`)."""
@@ -656,16 +650,18 @@ class DepthRecallV1Task(BaseEnv):
             randomize_initial_joints(self, env_idx)
 
     def _yaw_quat(self, b: int) -> torch.Tensor:
-        return yaw_quat(b, random_yaw=False)
+        # Zero yaw: DepthRecall's upright test must speak about standing, not a spin.
+        return yaw_quat(torch.zeros(b, device=self.device))
 
 
     def _restore_robot(self, env_idx: torch.Tensor, row_x: torch.Tensor, jx: torch.Tensor):
         restore_fetch_rest(self, env_idx, root_pose=sapien.Pose())
+        cfg = self.cfg
+        place_robot_start(
+            self, env_idx, row_x, cfg.start_y, cfg.start_yaw_deg, jx,
+            cfg.start_jitter_x, cfg.start_jitter_y, cfg.start_jitter_yaw,
+        )
         q = self.agent.robot.get_qpos()
-        q[env_idx, 0] = row_x + jx[:, 0] * self.cfg.start_jitter_x
-        q[env_idx, 1] = self.cfg.start_y + jx[:, 1] * self.cfg.start_jitter_y
-        q[env_idx, 2] = math.radians(self.cfg.start_yaw_deg) + jx[:, 2] * self.cfg.start_jitter_yaw
-        self.agent.robot.set_qpos(q[env_idx])
         self.agent.robot.set_qvel(torch.zeros_like(q[env_idx]))
 
     def _after_simulation_step(self):

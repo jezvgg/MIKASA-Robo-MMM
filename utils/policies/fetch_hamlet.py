@@ -1,6 +1,6 @@
 """GR00T / HAMLET data configs for the ds_fetch 13-D ``pd_joint_pos`` corpus.
 
-Usage from the HAMLET worktree (``third_party/hamlet``, branch ``n1.5``)::
+Usage from the HAMLET worktree (``third_party/hamlet``, GR00T N1.6)::
 
     python scripts/gr00t_finetune.py \
         --data-config fetch_hamlet:FetchHamletDataConfig \
@@ -30,9 +30,11 @@ Camera resolutions are not uniform (256x256 base, 128x128 hand), while
 ``VideoCrop.get_transform`` asserts a single resolution per transform
 (``gr00t/data/transform/video.py:247-250``). The upstream configs never hit this because
 RoboCasa renders every camera at one size. ``_video_transforms`` therefore applies the
-crop/resize/jitter chain once per resolution group and then hands the concatenated keys to
-``VideoToNumpy``/``ConcatTransform``, which are resolution agnostic. No re-encoding of the
-corpus is needed.
+crop/resize/jitter chain once per resolution group, brings both groups to 224x224, and then
+hands the concatenated keys to ``VideoToNumpy``/``ConcatTransform``, which are resolution
+agnostic. N1.6 would also resize centrally to ``DataConfig.image_target_size``
+(``utils/policies/fetch_n16_config.py``), so this chain only decides the crop, not the final
+resolution. No re-encoding of the corpus is needed.
 
 The K-step video history (``[-(K-1)*S, ..., -S, 0]``) is rewritten at runtime by
 ``scripts/gr00t_finetune.py`` from ``--memory-window``. The stride ``S`` now comes from the
@@ -61,9 +63,6 @@ VIDEO_DELTAS = [-48, -32, -16, 0]
 # Keys grouped by native resolution, because one VideoCrop cannot span two sizes.
 BASE_VIEWS = ["video.image", "video.side_image"]  # 256x256 base cameras
 HAND_VIEWS = ["video.wrist_image"]  # 128x128 hand camera
-# The authors' RoboMME embodiment uses a front view plus a wrist view
-# (``third_party/hamlet/gr00t/configs/data/robomme_config.py``).
-PAPER_VIEWS = ["video.image", "video.wrist_image"]
 ALL_VIEWS = BASE_VIEWS + HAND_VIEWS
 
 
@@ -217,16 +216,3 @@ class FetchVanillaDataConfig(FetchDataConfigBase):
             max_action_dim=32,
         )
 
-
-# Front + wrist only: the authors' view set for memory benchmarks. Fewer video tokens
-# (8 instead of 12 per history window) and cheaper vision encoding.
-class FetchHamletDataConfigPaperViews(FetchHamletDataConfig):
-    video_keys = list(PAPER_VIEWS)
-
-
-class FetchTclDataConfigPaperViews(FetchTclDataConfig):
-    video_keys = list(PAPER_VIEWS)
-
-
-class FetchVanillaDataConfigPaperViews(FetchVanillaDataConfig):
-    video_keys = list(PAPER_VIEWS)

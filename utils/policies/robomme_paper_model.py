@@ -1,4 +1,8 @@
-"""Fetch-specific paper path for RoboMME, without editing its source checkout.
+"""Runtime patch: Fetch-specific paper path over the `third_party/robomme` submodule.
+
+This module is a patch/adapter, not a fork: the submodule stays at its pin and
+`utils/policies/robomme.py` imports this model for the paper recipe, so the
+RoboMME/MIKASA-Robo dataset and memory setup run without editing the checkout.
 
 The flow-matching forward below is adapted from RoboMME ecf086c3, Apache-2.0,
 models/integration/history_pi0.py:557-638. Its attention, corruption distribution

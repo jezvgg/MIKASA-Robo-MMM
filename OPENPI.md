@@ -24,6 +24,14 @@ The OpenPI virtualenv and lockfile stay inside the submodule. The LeRobot overla
 
 ## 2. Check the dataset and adapter
 
+The canonical dataset `MIKASA-Robo-MMM/MIKASA-Robo-MMM` holds six independent LeRobot v3.0 datasets, one per task folder; the repository root is not a single dataset. Materialize one task and pass that folder as the dataset argument (a local dataset root is accepted through `utils/openpi_compat.py`):
+
+```bash
+hf download MIKASA-Robo-MMM/MIKASA-Robo-MMM --repo-type dataset \
+  --revision 903715888dbfb77a94261882bad0eb1149553652 \
+  --include "samedrawer/*" --local-dir data/
+```
+
 The current mapping expects these LeRobot v3.0 features:
 
 - `observation.images.left_base_camera_link`, `observation.images.fetch_hand`, `observation.images.right_base_camera_link` (RGB)
@@ -31,14 +39,14 @@ The current mapping expects these LeRobot v3.0 features:
 - `action`: 13 values
 - a natural-language task string in LeRobot task metadata
 
-The policy sees the 12D robot state (not `global_state`) and three images. Pi0.5's model dimension stays at 32: OpenPI pads state/actions during model preprocessing and the output transform returns the first 13 action values. The 13D vector mixes joint targets and base velocities, so this integration intentionally applies no delta-action conversion. If your HF dataset uses different feature names, edit the repack mapping in `utils/openpi_fetch.py`.
+The policy sees the 12D robot state (not `global_state`) and three images. Pi0.5's model dimension stays at 32: OpenPI pads state/actions during model preprocessing and the output transform returns the first 13 action values. The 13D vector mixes joint targets and base velocities, so this integration intentionally applies no delta-action conversion. The camera slots come from `utils/policy_contract.py`; a dataset with different feature names needs the repack mapping in `utils/openpi_fetch.py` edited.
 
 Run the transform check, then load a real dataset batch:
 
 ```bash
 uv run --project third_party/openpi --no-sync python -m utils.openpi_fetch
 uv run --project third_party/openpi --no-sync python -m utils.openpi_train \
-  --mode check --repo-id YOUR_HF_USER/YOUR_DATASET
+  --mode check --repo-id data/samedrawer
 ```
 
 ## 3. Train
@@ -47,10 +55,10 @@ Compute stats over the full dataset, then fine-tune:
 
 ```bash
 uv run --project third_party/openpi --no-sync python -m utils.openpi_train \
-  --mode stats --repo-id YOUR_HF_USER/YOUR_DATASET --batch-size 8
+  --mode stats --repo-id data/samedrawer --batch-size 8
 
 uv run --project third_party/openpi --no-sync python -m utils.openpi_train \
-  --mode train --repo-id YOUR_HF_USER/YOUR_DATASET \
+  --mode train --repo-id data/samedrawer \
   --exp-name takeit --steps 30000 --batch-size 8
 ```
 
@@ -60,11 +68,11 @@ Stats go under `logs/openpi/assets/pi05_fetch/`; checkpoints go under `logs/open
 
 ## 4. Evaluate in ManiSkill
 
-Start the policy server in one terminal, using the same dataset ID, horizon, and LoRA setting as training:
+Start the policy server in one terminal, using the same dataset, horizon, and LoRA setting as training:
 
 ```bash
 uv run --project third_party/openpi --no-sync python -m utils.serve_openpi \
-  --repo-id YOUR_HF_USER/YOUR_DATASET \
+  --repo-id data/samedrawer \
   --checkpoint logs/openpi/checkpoints/pi05_fetch/takeit/30000 \
   --action-horizon 10
 ```
@@ -81,4 +89,4 @@ Pass exactly the task instruction used in the dataset. The evaluator repeats eac
 
 ## No-fork detail
 
-OpenPI's stock CLI only knows configs registered in its `_CONFIGS` list. These project-owned launchers instead construct the OpenPI `TrainConfig` in `utils/openpi_fetch.py` and call the pinned OpenPI training/policy APIs. OpenPI also pins the older LeRobot v2.1 API; setup overlays official LeRobot v0.4.0 (v3.0) in the OpenPI virtualenv and `utils/openpi_compat.py` bridges its old import path. This avoids modifying the submodule; pin both commits and repeat the overlay after OpenPI environment syncs.
+OpenPI's stock CLI only knows configs registered in its `_CONFIGS` list. These project-owned launchers instead construct the OpenPI `TrainConfig` in `utils/openpi_fetch.py` and call the pinned OpenPI training/policy APIs. OpenPI also pins the older LeRobot v2.1 API; setup overlays official LeRobot v0.4.0 (v3.0) in the OpenPI virtualenv and `utils/openpi_compat.py` bridges its old import path, accepting a local dataset directory as the dataset argument. This avoids modifying the submodule; pin both commits and repeat the overlay after OpenPI environment syncs.
