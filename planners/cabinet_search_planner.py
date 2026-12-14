@@ -81,8 +81,10 @@ import sapien
 from planners import cabinet_door_bimbo as _bimbo
 from planners.oracle import oracle_common as common
 from utils.mikasa.execution_noise import configure_execution_noise, transfer_phase
-from planners import cabinet_doors as _crp
-from planners.cabinet_doors import (
+from utils.mikasa.waypoint_noise import WaypointNoise
+from planners import cabinet_retrieval_planner as _crp
+from planners.cabinet_retrieval_planner import (
+    FINISH_BY_HANDLE,
     finish_by_the_handle,
     CAB_1,
     CAB_2_LEFT,

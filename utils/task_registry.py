@@ -18,9 +18,9 @@ This module is the single source of truth. Everything else derives from it:
 
 A task is pinned when it has a profile under ``utils/collection/``. The profile
 fixes env kwargs, motion parameters and the waypoint/execution noise, so a
-task's planner command line and its collection run the same env. Only profiled
-tasks are registered here: a scene without a profile has no dataset contract
-and is not part of the benchmark.
+pinned task's planner command line and its collection run the same env. An
+unpinned task has no pinned runtime; its spec's defaults are what the planner's
+own command line has always used, and ``--help``/README say so.
 """
 from __future__ import annotations
 
@@ -173,6 +173,24 @@ TASKS: dict[str, TaskSpec] = {
         profile="veggie",
         dataset_key="veggie",
         scene_idx=None,
+    ),
+    "water_plants": TaskSpec(
+        key="water_plants",
+        env_id="MikasaWaterPlants-v0",
+        scene_module="my_scenes.water_plants",
+        scene_class="WaterPlantsTask",
+        planner_module="planners.water_plants_planner",
+        entry="solve",
+        scene_idx=0,
+    ),
+    "cabinet_retrieval": TaskSpec(
+        key="cabinet_retrieval",
+        env_id="MikasaCabinetRetrieval-v0",
+        scene_module="my_scenes.cabinet_retrieval",
+        scene_class="CabinetRetrievalTask",
+        planner_module="planners.cabinet_retrieval_planner",
+        entry="solve",
+        scene_idx=0,
     ),
 }
 

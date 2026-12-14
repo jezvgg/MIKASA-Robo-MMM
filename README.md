@@ -29,13 +29,16 @@ uv run python -m planners.myrobocasa_takeit_planner --help
 | `MyRoboCasa_TakeItBack-v1` | `myrobocasa_takeit_planner` | `pd_joint_pos` |
 | `MyRoboCasa_FridgeVeggies-v1` | `myrobocasa_fridge_veggies_planner` | `pd_joint_pos` |
 
+Две задачи не имеют профиля (нет контракта датасета) и остаются как есть в реестре:
+`MikasaWaterPlants-v0` → `water_plants_planner`, `MikasaCabinetRetrieval-v0` → `cabinet_retrieval_planner`.
+
 Запуск одного сида. У каждого планировщика один и тот же CLI (реестр задач —
 `utils/task_registry.py`, общий раннер — `planners/runner.py`):
 
 ```bash
 MS_ASSET_DIR=$HOME/.maniskill PYTHONPATH=. \
   .venv/bin/python -m planners.season_dish_planner --seed 435 --no-video
-.venv/bin/python -m planners.season_dish_planner --list-tasks   # все 6 профилированных задач
+.venv/bin/python -m planners.season_dish_planner --list-tasks   # все задачи реестра
 ```
 
 `--help` печатает общий набор флагов (`--seed`, `--scene-idx`, `--control-mode`,

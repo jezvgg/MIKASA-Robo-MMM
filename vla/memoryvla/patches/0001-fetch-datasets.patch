@@ -131,7 +131,7 @@ index 3fad662..ae595d5 100644
  
 +# Fetch (MIKASA-Robo-MMM): the recorded 13D action holds absolute targets for the arm (0-6), head
 +# (8, 9) and torso (10); they become deltas from the same frame's joints, which the 12D state
-+# holds at these indices (mikasa_pi05.transforms.STATE_TO_ACTION_ORDER). At inference the measured
++# holds at these indices (the repo's 13D action/state index order). At inference the measured
 +# joints are added back. The gripper (7) and the base velocities (11, 12) stay as recorded.
 +FETCH_ARM_STATE = [2, 4, 5, 6, 7, 8, 9]
 +FETCH_HEAD_STATE = [1, 3]

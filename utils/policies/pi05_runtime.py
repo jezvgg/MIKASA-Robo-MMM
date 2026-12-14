@@ -1,7 +1,8 @@
 """Run π0.5 for one frame, on real weights, from this repository.
 
 openpi is the `third_party/openpi` submodule; it runs from its own virtualenv
-(`vla/pi05_first_frame/scripts/setup_server.sh` builds `third_party/openpi/.venv`),
+(`vla/pi05_first_frame/scripts/setup_server.sh` built `third_party/openpi/.venv`;
+that directory was removed — build the venv with `uv sync` in the submodule itself),
 because its pinned dependencies (`jax`, `flax`, `openpi-client`) are incompatible
 with the simulation stack in `.venv-sim`. Point this module at that interpreter:
 

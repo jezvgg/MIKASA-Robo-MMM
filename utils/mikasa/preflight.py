@@ -406,6 +406,8 @@ def check_package(r: Report) -> None:
     for env_id in [
         "MikasaSameDrawer-v0",
         "MikasaCabinetSearch5-v0",
+        "MikasaCabinetRetrieval-v0",
+        "MikasaWaterPlants-v0",
         "MikasaSeasonDish-v0",
         "MikasaDepthRecall-v1",
         "MyRoboCasa_TakeItBack-v1",

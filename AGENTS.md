@@ -88,6 +88,8 @@ This repository is a **fork of ManiSkill 3** repurposed as a **VLA (Vision-Langu
   - `depth_recall_v1.py` — `DepthRecallV1Task` (`MikasaDepthRecall-v1`): clear the row onto the counter, keep the deepest prop, put the rest back (position memory).
   - `my_robocasa_takeitback.py` — `MyRoboCasaSceneTakeItBack` (`MyRoboCasa_TakeItBack-v1`): move a cup from counter to sink and back, testing spatial memory.
   - `my_robocasa_fridge_veggies.py` — `MyRoboCasaFridgeVeggies` (`MyRoboCasa_FridgeVeggies-v1`): pick the requested vegetables out of the fridge.
+  - `water_plants.py` — `WaterPlantsTask` (`MikasaWaterPlants-v0`): refill the cup at the dock and water each pot (unprofiled; no dataset contract).
+  - `cabinet_retrieval.py` — `CabinetRetrievalTask` (`MikasaCabinetRetrieval-v0`): side-grasp the cup off the cabinet shelf and set it on the counter (unprofiled).
   - `__init__.py` — imports all registered scene classes and shared helpers.
 - `planners/`: **Motion-planning solvers** that drive the benchmark scenes end-to-end using `FetchMotionPlanningSapienSolver` (mplib). Each planner orchestrates grasp planning, IK, path execution, and gripper control for its corresponding scene. Runnable as standalone scripts (`python planners/<file>.py`); the shared CLI and env construction come from `planners/runner.py`, and the task table lives in `utils/task_registry.py`.
   - `same_drawer_planner.py` — solver for `MikasaSameDrawer-v0`.
@@ -96,7 +98,9 @@ This repository is a **fork of ManiSkill 3** repurposed as a **VLA (Vision-Langu
   - `depth_recall_v1_planner.py` — solver for `MikasaDepthRecall-v1`.
   - `myrobocasa_takeit_planner.py` — solver for `MyRoboCasa_TakeItBack-v1`; the 17-waypoint planner the TakeItBack dataset was recorded with (`pd_joint_pos`).
   - `myrobocasa_fridge_veggies_planner.py` — solver for `MyRoboCasa_FridgeVeggies-v1`.
-  - `cabinet_doors.py`, `cabinet_door_bimbo.py`, `oracle/` — shared door-swing geometry and the oracle solvers used by the planners above.
+  - `water_plants_planner.py` — solver for `MikasaWaterPlants-v0`.
+  - `cabinet_retrieval_planner.py` — solver for `MikasaCabinetRetrieval-v0`; also the shared door-swing machinery (`DoorSpec`, `close_the_door`, …) used by the cabinet planners.
+  - `cabinet_door_bimbo.py`, `oracle/` — bimanual door variant and the oracle solvers used by the planners above.
 - `robots/fetch/`: **Project-owned Fetch stack.** Contains the canonical 13D action contract, Fetch motion solver, mplib planning-world adapter, root-frame/yaw/step helpers, and Fetch URDF/SRDF data.
 - `utils/`: **Shared utility helpers.** Custom helper libraries for common tasks.
   - `planners_utils.py` — Contains shared parameters and functions for motion planners (e.g. torso lowering, safe base backing, screw/planar alignment).

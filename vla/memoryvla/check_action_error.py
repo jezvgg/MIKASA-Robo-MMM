@@ -39,7 +39,7 @@ from vla import load_vla  # noqa: E402
 CAMERAS = ("observation.images.left_base_camera_link",    # primary
            "observation.images.fetch_hand",                # left_wrist slot
            "observation.images.right_base_camera_link")    # right_wrist slot
-STATE_TO_ACTION_ORDER = (2, 4, 5, 6, 7, 8, 9, 10, 1, 3, 0, 11)   # mikasa_pi05.transforms
+STATE_TO_ACTION_ORDER = (2, 4, 5, 6, 7, 8, 9, 10, 1, 3, 0, 11)   # the retired mikasa_pi05 transforms
 JOINTS = list(range(7)) + [8, 9, 10]                               # arm, head, torso
 
 

@@ -56,6 +56,10 @@ PLANNER_CASES = (
         True,
     ),
     PlannerCase("MikasaSeasonDish-v0", "season_dish_planner", "pd_joint_pos"),
+    PlannerCase("MikasaWaterPlants-v0", "water_plants_planner", "pd_joint_pos"),
+    PlannerCase(
+        "MikasaCabinetRetrieval-v0", "cabinet_retrieval_planner", "pd_joint_pos"
+    ),
     PlannerCase("MikasaCabinetSearch5-v0", "cabinet_search_planner", "pd_joint_pos"),
     PlannerCase("MikasaDepthRecall-v1", "depth_recall_v1_planner", "pd_joint_pos"),
 )

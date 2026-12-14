@@ -19,7 +19,7 @@ opens a fridge door that the assisted grasp (OmniGibson's weld) holds by its bar
 What this module transfers, and what it does not:
 
 * Steps 1 and 2, and the release with the checked clear of step 3. The bar is reached by the
-  shipped dock/pre-grasp/contact-stroke (`cabinet_doors.grasp_the_bar`), which is
+  shipped dock/pre-grasp/contact-stroke (`cabinet_retrieval_planner.grasp_the_bar`), which is
   BIMBO's reach-then-grasp; the finger-gap test after the close is BIMBO's. The swing is a
   per-step loop (`_swing`): the lead angle (BIMBO's 0.36 rad/s), the hand servoed to the
   grasp frame carried round the hinge (`door_swing.door_frames`; a weighted damped-least-
@@ -65,7 +65,7 @@ import os
 
 import numpy as np
 
-from planners import cabinet_doors as crp
+from planners import cabinet_retrieval_planner as crp
 import math
 from planners.oracle import oracle_common as common
 from utils.jsonable import to_numpy as _np
@@ -778,7 +778,7 @@ def open_the_door(env, planner, task, *, door, park_rad: float | None = None,
                   record: dict | None = None):
     """Grasp the leaf's bar, swing it open with the servoed hand, let go and clear the hand.
 
-    Same contract as `cabinet_doors.grasp_the_bar`/`retrace_the_door` (D6): -1 only for a refusal
+    Same contract as `cabinet_retrieval_planner.open_the_door` (D6): -1 only for a refusal
     before the fingers first closed on the bar (dock, pre-grasp, stroke); afterwards the last
     gym 5-tuple, however far the leaf got — the caller judges the opening by state
     (`door_rad_now`). `record` is filled as the shipped stage fills it (the retrace reads it).
