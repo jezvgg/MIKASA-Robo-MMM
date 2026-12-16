@@ -177,10 +177,10 @@ class BaseSceneEnv(BaseEnv):
         """
         eye, target = None, None
         if self.agent is not None:
-            pose = self.agent.robot.get_pose()[0].cpu().numpy()
-            x, y, z = pose[:3]
-            _, _, qz, qw = pose[4:]
-            yaw = 2.0 * math.atan2(qz, qw)
+            pose = self.agent.robot.get_pose()
+            x, y, z = (float(v) for v in pose.p[0])
+            qx, qy, qz, qw = (float(v) for v in pose.q[0])
+            yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
             fwd = (math.cos(yaw), math.sin(yaw), 0.0)
             eye = (x - fwd[0] * 1.2, y - fwd[1] * 1.2, z + 1.6)
             target = (x + fwd[0] * 3.0, y + fwd[1] * 3.0, z + 0.6)
