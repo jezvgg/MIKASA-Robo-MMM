@@ -7,7 +7,7 @@ covers those entries.
 """
 from mani_skill.utils.registration import register_env
 
-from scenes.Apartment.base import RoboTHORFixedBuilder
+from scenes.Apartment.base import RoboTHORFixedBuilder, RoboTHORTopdownCamera
 from scenes.base import BaseSceneEnv
 
 
@@ -19,5 +19,5 @@ class ApartmentScene04Builder(RoboTHORFixedBuilder):
 
 
 @register_env("MikasaApartment04-v0", max_episode_steps=200)
-class ApartmentScene04(BaseSceneEnv):
+class ApartmentScene04(RoboTHORTopdownCamera, BaseSceneEnv):
     BUILDER_CLS = ApartmentScene04Builder

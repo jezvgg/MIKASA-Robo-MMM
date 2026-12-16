@@ -175,16 +175,26 @@ class BaseSceneEnv(BaseEnv):
         looking along its facing direction, which puts whatever the scene
         puts in front of the robot into frame in every layout.
         """
-        eye, target = None, None
-        if self.agent is not None:
-            pose = self.agent.robot.get_pose()
-            x, y, z = (float(v) for v in pose.p[0])
-            qx, qy, qz, qw = (float(v) for v in pose.q[0])
-            yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
-            fwd = (math.cos(yaw), math.sin(yaw), 0.0)
-            eye = (x - fwd[0] * 1.2, y - fwd[1] * 1.2, z + 1.6)
-            target = (x + fwd[0] * 3.0, y + fwd[1] * 3.0, z + 0.6)
-        if eye is None:
+        placement = self._human_render_camera_placement()
+        if placement is None:
             eye, target = (2.5, -2.5, 3.0), (0.0, 0.0, 0.0)
+        else:
+            eye, target = placement
         pose = sapien_utils.look_at(list(eye), list(target))
         return [CameraConfig("render_camera", pose, 512, 512, 1, 0.01, 100)]
+
+    def _human_render_camera_placement(self):
+        """(eye, target) for the viewer camera, derived from the robot's
+        start pose: behind and above it, looking along its facing
+        direction. Overridable per scene; ``None`` falls back to a fixed
+        room-level pose."""
+        if self.agent is None:
+            return None
+        pose = self.agent.robot.get_pose()
+        x, y, z = (float(v) for v in pose.p[0])
+        qx, qy, qz, qw = (float(v) for v in pose.q[0])
+        yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+        fwd = (math.cos(yaw), math.sin(yaw), 0.0)
+        eye = (x - fwd[0] * 1.2, y - fwd[1] * 1.2, z + 1.6)
+        target = (x + fwd[0] * 3.0, y + fwd[1] * 3.0, z + 0.6)
+        return eye, target
