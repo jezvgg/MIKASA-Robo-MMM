@@ -18,6 +18,7 @@ Two pieces live here:
 """
 
 import inspect
+import math
 
 import sapien
 import torch
@@ -165,10 +166,25 @@ class BaseSceneEnv(BaseEnv):
 
     @property
     def _default_human_render_camera_configs(self):
-        """Room-level overview camera (same framing the engine's fetch
-        scenes use), so ``render_mode='human'``/``'rgb_array'`` and
-        ``--record-dir`` have something to render and the viewer gets a
-        sensible starting pose.
+        """Over-the-shoulder viewer camera, so ``render_mode='human'``/
+        ``'rgb_array'`` and ``--record-dir`` have something to render.
+
+        The fixed room-level pose used before framed nothing on the
+        AI2THOR scenes (the robot and the whole scene sit behind it). The
+        camera is now placed behind and above the robot's start pose,
+        looking along its facing direction, which puts whatever the scene
+        puts in front of the robot into frame in every layout.
         """
-        pose = sapien_utils.look_at([2.5, -2.5, 3], [0.0, 0.0, 0])
+        eye, target = None, None
+        if self.agent is not None:
+            pose = self.agent.robot.get_pose()[0].cpu().numpy()
+            x, y, z = pose[:3]
+            _, _, qz, qw = pose[4:]
+            yaw = 2.0 * math.atan2(qz, qw)
+            fwd = (math.cos(yaw), math.sin(yaw), 0.0)
+            eye = (x - fwd[0] * 1.2, y - fwd[1] * 1.2, z + 1.6)
+            target = (x + fwd[0] * 3.0, y + fwd[1] * 3.0, z + 0.6)
+        if eye is None:
+            eye, target = (2.5, -2.5, 3.0), (0.0, 0.0, 0.0)
+        pose = sapien_utils.look_at(list(eye), list(target))
         return [CameraConfig("render_camera", pose, 512, 512, 1, 0.01, 100)]
