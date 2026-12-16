@@ -25,3 +25,4 @@ robomme/
 
 # Agent scheduling state.
 .pi/
+/_scripts/

@@ -12,6 +12,21 @@ dependencies = [
     "pyarrow",
 ]
 
+# Gymnasium plugin: `import gymnasium` loads this package and registers the
+# Mikasa*-v0 scene env ids, so engine demos (`python -m
+# mani_skill.examples.demo_random_action -e MikasaKitchen01-v0 ...`) work
+# without importing `scenes` manually. The `__root__` name makes gymnasium
+# register at the root namespace instead of namespacing the ids.
+[project.entry-points."gymnasium.envs"]
+__root__ = "scenes:register_scenes"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["scenes*", "robots*", "utils*"]
+
 [dependency-groups]
 dev = ["pytest"]
 openpi-eval = ["openpi-client"]
