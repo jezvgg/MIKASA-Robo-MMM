@@ -7,7 +7,7 @@ covers those entries.
 """
 from mani_skill.utils.registration import register_env
 
-from scenes.Apartment.base import RoboTHORFixedBuilder, RoboTHORTopdownCamera
+from scenes.Apartment.base import RoboTHORFixedBuilder
 from scenes.base import BaseSceneEnv
 
 
@@ -16,8 +16,9 @@ class ApartmentScene01Builder(RoboTHORFixedBuilder):
 
     BUILD_CONFIG_IDX = 0
     SEED = 301
+    START_POS = (-5.25, 2.25)  # open floor inside the layout (canned pose is outside)
 
 
 @register_env("MikasaApartment01-v0", max_episode_steps=200)
-class ApartmentScene01(RoboTHORTopdownCamera, BaseSceneEnv):
+class ApartmentScene01(BaseSceneEnv):
     BUILDER_CLS = ApartmentScene01Builder

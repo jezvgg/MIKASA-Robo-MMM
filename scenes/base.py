@@ -164,37 +164,84 @@ class BaseSceneEnv(BaseEnv):
         """No policy cameras: the VLA contract owns the reference cameras."""
         return []
 
+    #: Vertical FOV (rad) of the top-down viewer camera. Kept narrow so the
+    #: plan reads almost orthographically; the camera backs off to fit.
+    TOPDOWN_CAMERA_FOV = 0.8
+
     @property
     def _default_human_render_camera_configs(self):
-        """Over-the-shoulder viewer camera, so ``render_mode='human'``/
-        ``'rgb_array'`` and ``--record-dir`` have something to render.
+        """Top-down viewer camera framing the whole scene layout (floor plan).
 
-        The fixed room-level pose used before framed nothing on the
-        AI2THOR scenes (the robot and the whole scene sit behind it). The
-        camera is now placed behind and above the robot's start pose,
-        looking along its facing direction, which puts whatever the scene
-        puts in front of the robot into frame in every layout.
+        Centered on the world-space AABB of the scene geometry (not on the
+        robot start, which sits outside several RoboTHOR apartments),
+        looking straight down with +y up. ``render_mode='human'`` /
+        ``'rgb_array'`` and ``--record-dir`` then always show the layout.
         """
-        placement = self._human_render_camera_placement()
-        if placement is None:
-            eye, target = (2.5, -2.5, 3.0), (0.0, 0.0, 0.0)
-        else:
-            eye, target = placement
-        pose = sapien_utils.look_at(list(eye), list(target))
-        return [CameraConfig("render_camera", pose, 512, 512, 1, 0.01, 100)]
+        eye, target = self._human_render_camera_placement()
+        pose = sapien_utils.look_at(
+            list(eye), list(target), up=(0.0, 1.0, 0.0)
+        )
+        return [
+            CameraConfig(
+                "render_camera",
+                pose,
+                512,
+                512,
+                self.TOPDOWN_CAMERA_FOV,
+                0.01,
+                200,
+            )
+        ]
+
+    def _scene_world_bounds(self):
+        """(lo, hi) world-space AABB of every actor in sub-scene 0, or None.
+
+        Components report their AABB as an (N, 3) array of corner points via
+        ``get_global_aabb_fast``; components without that method (e.g. light
+        or camera components) are skipped.
+        """
+        import numpy as np
+
+        lo = np.full(3, np.inf)
+        hi = np.full(3, -np.inf)
+        for actor in self.scene.sub_scenes[0].get_all_actors():
+            comp = next(
+                (
+                    c
+                    for c in actor.components
+                    if hasattr(c, "get_global_aabb_fast")
+                ),
+                None,
+            )
+            if comp is None:
+                continue
+            try:
+                pts = np.asarray(comp.get_global_aabb_fast()).reshape(-1, 3)
+            except Exception:
+                continue
+            # Some helper components report placeholder extents (+-1e7);
+            # ignore anything outside any plausible room size.
+            if not np.isfinite(pts).all() or (np.abs(pts) > 1e4).any():
+                continue
+            lo = np.minimum(lo, pts.min(axis=0))
+            hi = np.maximum(hi, pts.max(axis=0))
+        if not np.isfinite(lo).all():
+            return None
+        return lo, hi
 
     def _human_render_camera_placement(self):
-        """(eye, target) for the viewer camera, derived from the robot's
-        start pose: behind and above it, looking along its facing
-        direction. Overridable per scene; ``None`` falls back to a fixed
-        room-level pose."""
-        if self.agent is None:
-            return None
-        pose = self.agent.robot.get_pose()
-        x, y, z = (float(v) for v in pose.p[0])
-        qx, qy, qz, qw = (float(v) for v in pose.q[0])
-        yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
-        fwd = (math.cos(yaw), math.sin(yaw), 0.0)
-        eye = (x - fwd[0] * 1.2, y - fwd[1] * 1.2, z + 1.6)
-        target = (x + fwd[0] * 3.0, y + fwd[1] * 3.0, z + 0.6)
-        return eye, target
+        """(eye, target) for the top-down floor-plan viewer camera."""
+        bounds = self._scene_world_bounds()
+        if bounds is None:
+            return (2.5, -2.5, 8.0), (0.0, 0.0, 0.0)
+        lo, hi = bounds
+        cx = float((lo[0] + hi[0]) / 2.0)
+        cy = float((lo[1] + hi[1]) / 2.0)
+        spread = max(float(hi[0] - lo[0]), float(hi[1] - lo[1]))
+        dist = (
+            0.5
+            * spread
+            / math.tan(self.TOPDOWN_CAMERA_FOV / 2.0)
+            * 1.12  # margin around the plan
+        )
+        return (cx, cy, float(hi[2]) + dist), (cx, cy, 0.0)
